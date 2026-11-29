@@ -758,7 +758,7 @@ export function createDataPanel({ root, store, getAnalysis, onFrame, fitPanel })
     setText(metaLine, bits.join(' · '));
     const sub = String(set.id).replace(/\d/g, (d) => '₀₁₂₃₄₅₆₇₈₉'[d]);
     const only = state.data.sets.length === 1 ? ', or D.x and D.y while it is the only data set' : '';
-    setText(refLine, `Use its columns in expressions as D${sub}.x and D${sub}.y (type D_${set.id}.x)${only}.`);
+    setText(refLine, `Use its columns in expressions as D${sub}.x and D${sub}.y (type D_${set.id}.x or d_${set.id}.x)${only}.`);
 
     renderDisplay(state, set);
     renderStats(state, set);
