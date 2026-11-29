@@ -469,3 +469,21 @@ test('Solve reports lists that are not defined instead of asking for them', asyn
   const b = run(['L = [3, 5]']);
   assert.equal(solveEquation(b, 'x = L[2]').roots[0].x, 5);
 });
+
+test('a small d means the same as D for data set columns (D66)', () => {
+  const data = { sets: [{ id: 1, points: [{ x: 1, y: 2 }, { x: 3, y: 4 }] }] };
+  for (const t of ['d.x', 'd_1.x', 'D.x']) {
+    const c = parse(t).expr;
+    assert.equal(c.type, 'column');
+    assert.equal(c.set[0], 'D');
+  }
+  const a = analyse(rowsOf('d.y', 'mean(d_1.x)', 'd = 5', 'd + 1', 'y = d_1.y[2] x'), {}, data);
+  assert.deepEqual(a.rows[0].values, [2, 4]);
+  assert.equal(a.rows[1].value, 2);
+  // d is still an ordinary variable when it isn't followed by .x or .y.
+  assert.equal(a.rows[3].value, 6);
+  assert.equal(a.rows[4].f(1), 4);
+  assert.equal(toText(parse('d_1.y').expr), 'D_1.y');
+  assert.throws(() => parse('e.x'), /Only data sets have columns: write D.x, or D_1.x for data set 1/);
+  assert.throws(() => parse('d.z'), /columns are D.x and D.y/);
+});

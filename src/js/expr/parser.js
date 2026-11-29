@@ -313,17 +313,20 @@ class Parser {
     return { ...first, start: open.start, end: close.end, parens: true };
   }
 
-  // D_1.x after the '.' has been consumed: a data set's column (Phase 9a-2).
+  // D_1.x after the '.' has been consumed: a data set's column (Phase 9a-2). d_1.x means the
+  // same, since the keypad only has small letters and a dot after a name means nothing
+  // else (D66); the set is stored with a capital D.
   column(left, dot) {
-    if (left.type !== 'sym' || left.parens || !/^D(_[\p{L}\d]+)?$/u.test(left.name)) {
-      throw new ExprError("Only data sets have columns: write D_1.x or D_1.y (D with the data set's number)", left.start, dot.end);
+    if (left.type !== 'sym' || left.parens || !/^[Dd](_[\p{L}\d]+)?$/u.test(left.name)) {
+      throw new ExprError("Only data sets have columns: write D.x, or D_1.x for data set 1", left.start, dot.end);
     }
+    const set = `D${left.name.slice(1)}`;
     const t = this.peek();
     if (t.type !== 'name' || t.start !== dot.end || (t.value !== 'x' && t.value !== 'y')) {
-      throw new ExprError(`A data set's columns are ${left.name}.x and ${left.name}.y`, dot.start, t.type === 'eof' ? dot.end : t.end);
+      throw new ExprError(`A data set's columns are ${set}.x and ${set}.y`, dot.start, t.type === 'eof' ? dot.end : t.end);
     }
     this.next();
-    return { type: 'column', set: left.name, col: t.value, start: left.start, end: t.end };
+    return { type: 'column', set, col: t.value, start: left.start, end: t.end };
   }
 
   // [a, b, c], [a...b] or [a, b...c] after '[' has been consumed: a list or a range.

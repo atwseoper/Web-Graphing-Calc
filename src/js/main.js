@@ -44,7 +44,7 @@ const store = createStore(storage ? load(storage) : load({ getItem: () => null }
 const currentData = () => store.get().data;
 let analysis = analyse(store.get().rows, store.get().settings, currentData);
 // Rows that use a data set's columns (D_1.x, Phase 9a-2) are worked out again as the data changes.
-const COLUMN_REF = /D(?:_\w+)?\.[xy]/;
+const COLUMN_REF = /[Dd](?:_\w+)?\.[xy]/;
 const usesColumns = (state) => state.rows.some((r) => COLUMN_REF.test(r.text))
   || state.data.sets.some((set) => set.fits.some((f) => f.model === 'custom' && COLUMN_REF.test(f.custom)));
 const getAnalysis = () => analysis;

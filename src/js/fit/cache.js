@@ -9,7 +9,7 @@ import { runFit } from './run.js';
 import { customText } from './models.js';
 
 // A custom model can use data set columns (D_1.x, Phase 9a-2): then any data edit counts.
-const COLUMN_REF = /D(?:_\w+)?\.[xy]/;
+const COLUMN_REF = /[Dd](?:_\w+)?\.[xy]/;
 
 export function createFitCache(run = runFit) {
   const cache = new Map(); // fit id -> { key, points, deps, result }
