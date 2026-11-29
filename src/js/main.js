@@ -39,7 +39,10 @@ const storage = (() => {
   }
 })();
 const store = createStore(storage ? load(storage) : load({ getItem: () => null }));
-let analysis = analyse(store.get().rows, store.get().settings, store.get().data);
+// The data is read when it's needed, so the Calc and Solve tabs always see the current
+// data sets; rows that use columns are worked out again when the data changes (below).
+const currentData = () => store.get().data;
+let analysis = analyse(store.get().rows, store.get().settings, currentData);
 // Rows that use a data set's columns (D_1.x, Phase 9a-2) are worked out again as the data changes.
 const COLUMN_REF = /D(?:_\w+)?\.[xy]/;
 const usesColumns = (state) => state.rows.some((r) => COLUMN_REF.test(r.text))
@@ -420,7 +423,7 @@ function renderAll(state) {
 store.subscribe((state, prev) => {
   if (!restoring) undoHistory.record(prev, state);
   if (state.rows !== prev.rows || state.settings !== prev.settings || (state.data !== prev.data && usesColumns(state))) {
-    analysis = analyse(state.rows, state.settings, state.data);
+    analysis = analyse(state.rows, state.settings, currentData);
   }
   if (state.settings !== prev.settings) {
     syncInputModes();

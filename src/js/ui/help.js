@@ -1,9 +1,10 @@
-// Help: one dialog with a page for each screen, opened from the "?" in the tab bar.
-// It opens on the page for the current screen; the chips at the top switch pages.
+// Help: one dialog with a page for each screen, opened from the "?" in the tab bar,
+// plus a first page on what can be used where. It opens on the page for the current
+// screen; the chips at the top switch pages.
 import { h } from './dom.js';
 import { ICONS } from './icons.js';
 
-const PAGES = [['graph', 'Graph'], ['data', 'Data'], ['solve', 'Solve'], ['calc', 'Calc'], ['typing', 'Typing']];
+const PAGES = [['where', 'Where things work'], ['graph', 'Graph'], ['data', 'Data'], ['solve', 'Solve'], ['calc', 'Calc'], ['typing', 'Typing']];
 
 // An example row: what to type, and what it does.
 const ex = (code, what) => h('tr', {}, h('td', {}, h('code', {}, code)), h('td', {}, what));
@@ -12,6 +13,62 @@ const section = (title, ...body) => h('section', { class: 'help-section' }, h('h
 const p = (...parts) => h('p', {}, ...parts);
 const ul = (...items) => h('ul', {}, ...items.map((i) => h('li', {}, ...[].concat(i))));
 const b = (t) => h('b', {}, t);
+
+// ---- what can be used where ---------------------------------------------------------------
+// A grid of features against the places they can be used, and where each is made. Keep it
+// in step with the app: Graph rows are the only place names are defined; Calc and the
+// boxes only work out values; Solve's unknowns are its undefined letters, and so are a
+// custom fit model's parameters.
+const YES = '✓';
+const NO = '–';
+const PLACES = ['Graph rows', 'Calc', 'Solve', 'Fit models', 'Boxes'];
+const USES = [
+  ['Numbers, π, e, sin, √ …', 'Built in', [YES, YES, YES, YES, YES]],
+  ['Variables and sliders: a = 3', 'A Graph row', [YES, YES, YES, YES, YES]],
+  ['Functions: f(x) = x^2, then f(2), f\'(x)', 'A Graph row', [YES, YES, YES, YES, YES]],
+  ['Lists: L = [1, 2, 3], [1...10]', 'A Graph row, or typed in place', [YES, YES, 'numbers¹', 'numbers¹', 'numbers¹']],
+  ['Sequences: u(n) = 2u(n-1), u(0) = 1, then u(5)', 'Two or more Graph rows', [YES, YES, YES, YES, YES]],
+  ['Data columns: D_1.x, D_1.y', 'The Data tab (each data set)', [YES, YES, 'numbers¹', 'numbers¹', 'numbers¹']],
+  ['x and y', 'Built in', ['graphs', NO, 'unknowns', 'x only²', NO]],
+  ['Ans: the last answer', 'Calc', [NO, YES, NO, NO, NO]],
+];
+
+function wherePage() {
+  const head = h('tr', {}, h('th', { scope: 'col' }, 'What'), ...PLACES.map((pl) => h('th', { scope: 'col' }, pl)));
+  const rows = USES.map(([what, made, cells]) => h('tr', {},
+    h('th', { scope: 'row' }, what, h('span', { class: 'help-made' }, `Made in: ${made}`)),
+    ...cells.map((c) => h('td', { class: c === YES ? 'is-yes' : c === NO ? 'is-no' : '' }, c))));
+  return [
+    section('Make things in one place, use them everywhere',
+      p('Names are defined by rows in the ', b('Graph'), ' tab, and data sets are made in the ', b('Data'), ' tab. Once something exists, the other tabs can use it. Rows can be in any order, and hidden rows still count.'),
+      h('div', { class: 'help-grid-scroll', tabindex: '0', 'aria-label': 'What can be used where' },
+        h('table', { class: 'help-grid' }, h('thead', {}, head), h('tbody', {}, ...rows))),
+      p(h('small', {},
+        '¹ As single numbers: L[2], mean(L), sum(D_1.y), but not a whole list. ',
+        '² A custom fit model is in terms of x, the data\'s x column. ',
+        'Boxes are the small number boxes: slider ends, θ and t ranges, "at x", integral limits, table start and step, and so on.')),
+    ),
+    section('Where each thing is made',
+      table(
+        ex('a = 3', 'a variable (with a slider): a Graph row. Calc can\'t define names, and Solve\'s "given" values only last inside Solve'),
+        ex('f(x) = …', 'a function: a Graph row. It doesn\'t have to be drawn: hide the row and it still works everywhere'),
+        ex('L = [1, 2, 3]', 'a list: a Graph row. A list typed straight into Calc, such as [1...10]^2, works there too'),
+        ex('u(n) = …', 'a sequence: the rule and its starting values, u(0) = …, are each a Graph row'),
+        ex('D_1.x', 'a data set\'s columns: made by adding data in the Data tab. The number is on the data set\'s card'),
+      ),
+    ),
+    section('Using things in each place',
+      ul(
+        [b('Graph rows'), ' can use everything, and draw whatever can be drawn. Undefined letters offer a slider.'],
+        [b('Calc'), ' works out values, including whole lists, and keeps Ans. To reuse a result elsewhere, tap it to insert it, or make it a Graph row.'],
+        [b('Solve'), ': letters with no definition are the unknowns. Defined names are fixed values, so a = 3 in the Graph tab means a isn\'t solved for.'],
+        [b('Fit models'), ' (a custom model in the Data tab): letters with no definition are the parameters to fit; defined names are fixed. Add to graph turns the fitted curve into a Graph row.'],
+        [b('Boxes'), ' take any expression that gives one number: a·2, mean(D_1.y), u(10).'],
+      ),
+      p('If something isn\'t defined yet, the message says where to define it.'),
+    ),
+  ];
+}
 
 function graphPage() {
   return [
@@ -304,7 +361,9 @@ function typingPage() {
   ];
 }
 
-const BUILDERS = { graph: graphPage, data: dataPage, solve: solvePage, calc: calcPage, typing: typingPage };
+const BUILDERS = {
+  where: wherePage, graph: graphPage, data: dataPage, solve: solvePage, calc: calcPage, typing: typingPage,
+};
 
 export function createHelp({ backdrop, openBtn, getTab }) {
   const dialog = backdrop.querySelector('.help-dialog');

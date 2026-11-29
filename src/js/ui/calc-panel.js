@@ -22,7 +22,7 @@ export function createCalcPanel({ historyEl, input, equalsBtn, clearBtn, emptyEl
     const text = input.value.trim();
     if (!text) return;
     const history = store.get().calc.history;
-    const r = getAnalysis().evaluate(text, { Ans: lastAns(history) }, { allowList: true });
+    const r = getAnalysis().evaluate(text, { Ans: lastAns(history) }, { allowList: true, calc: true });
     let entry;
     if (r.error) entry = { input: text, output: r.error.message, value: null, error: true };
     else if (r.list) {

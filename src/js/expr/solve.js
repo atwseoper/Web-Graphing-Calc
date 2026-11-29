@@ -50,6 +50,9 @@ export function solveEquation(analysis, text, options = {}) {
   } catch (e) {
     return fail(e);
   }
+  // A list that isn't defined can't be solved for (L[2], mean(L)): say where to make it.
+  const listError = analysis.listUseError(eq.g);
+  if (listError) return { error: listError };
   const unknowns = analysis.unknownsOf(eq.g);
   if (!unknowns.length) {
     return { error: { message: 'There is no unknown to solve for – every name here already has a value', start: -1, end: -1 } };
@@ -168,6 +171,8 @@ export function solvePolynomial(analysis, text) {
   } catch (e) {
     return fail(e);
   }
+  const listError = analysis.listUseError(eq.g);
+  if (listError) return { error: listError };
   const unknowns = analysis.unknownsOf(eq.g);
   if (!unknowns.length) return { error: { message: 'There is no unknown – write a polynomial in x, e.g. x^3 - 2x - 5', start: -1, end: -1 } };
   if (unknowns.length > 1) {
@@ -234,6 +239,10 @@ export function solveSystem(analysis, texts) {
     } catch (e) {
       return { ...fail(e), index };
     }
+  }
+  for (const e of eqs) {
+    const listError = analysis.listUseError(e.g);
+    if (listError) return { error: listError, index: e.index };
   }
   const found = [];
   for (const e of eqs) for (const n of analysis.unknownsOf(e.g)) if (!found.includes(n)) found.push(n);

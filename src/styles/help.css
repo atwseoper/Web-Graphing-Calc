@@ -27,6 +27,7 @@
 }
 
 .help-head {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -35,7 +36,10 @@
 .help-head h2 { margin: 0; font-size: 1.15rem; }
 .help-close { box-shadow: none; }
 
+/* The tabs must keep their height: as a scrolling flex item they could otherwise be
+   squeezed by a long page below them. */
 .help-nav {
+  flex-shrink: 0;
   display: flex;
   gap: 6px;
   padding: 4px 16px 10px;
@@ -49,6 +53,8 @@
 }
 
 .help-body {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   padding: 4px 18px calc(18px + env(safe-area-inset-bottom));
   font-size: 0.92rem;
@@ -112,3 +118,51 @@
 }
 .secondary-btn:hover { background: var(--surface-2); }
 .confirm-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* "Where things work": features against places. Scrolls sideways on narrow phones,
+   with the first column kept in view. */
+.help-grid-scroll {
+  overflow-x: auto;
+  margin: 8px -4px;
+  padding: 0 4px;
+}
+.help-grid {
+  border-collapse: collapse;
+  min-width: 560px;
+  width: 100%;
+  font-size: 0.85rem;
+}
+.help-grid th,
+.help-grid td {
+  padding: 6px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: center;
+  vertical-align: top;
+}
+.help-grid thead th { font-weight: 600; color: var(--text-muted); white-space: nowrap; }
+.help-grid tbody th {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 150px;
+  max-width: 190px;
+  text-align: left;
+  font-weight: 500;
+  background: var(--surface);
+}
+.help-grid thead th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  text-align: left;
+  background: var(--surface);
+}
+.help-made {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.78rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.help-grid td.is-yes { color: var(--accent); font-weight: 600; }
+.help-grid td.is-no { color: var(--text-muted); }
