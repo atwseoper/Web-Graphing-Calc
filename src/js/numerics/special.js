@@ -7,6 +7,24 @@ const LANCZOS = [
   9.9843695780195716e-6, 1.5056327351493116e-7,
 ];
 
+// log |Γ(x)| (Lanczos, ~15 digits). For x < 0.5 the reflection formula is used, so
+// lnGamma(−0.5) = log |Γ(−0.5)| = log(2√π); see gammaSign for the sign.
+export function lnGamma(x) {
+  if (x < 0.5) return Math.log(Math.PI / Math.abs(Math.sin(Math.PI * x))) - lnGamma(1 - x);
+  const z = x - 1;
+  let a = LANCZOS[0];
+  const t = z + LANCZOS_G + 0.5;
+  for (let i = 1; i < LANCZOS.length; i++) a += LANCZOS[i] / (z + i);
+  return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(a);
+}
+
+// The sign of Γ(x) away from its poles: negative on (−1, 0), (−3, −2), …
+function gammaSign(x) {
+  return x > 0 || Math.floor(x) % 2 === 0 ? 1 : -1;
+}
+
+const isPole = (x) => Number.isInteger(x) && x <= 0;
+
 // Gamma function for real x (Lanczos approximation, ~15 significant digits).
 export function gamma(x) {
   if (Number.isNaN(x)) return NaN;
@@ -29,11 +47,33 @@ export function gamma(x) {
   let a = LANCZOS[0];
   const t = z + LANCZOS_G + 0.5;
   for (let i = 1; i < LANCZOS.length; i++) a += LANCZOS[i] / (z + i);
-  return Math.sqrt(2 * Math.PI) * Math.pow(t, z + 0.5) * Math.exp(-t) * a;
+  // t^(z + ½) overflows from about x = 142 before e^(−t) scales it down, so the power
+  // is applied in two halves either side of e^(−t) (11a).
+  const half = Math.pow(t, (z + 0.5) / 2);
+  return Math.sqrt(2 * Math.PI) * a * half * Math.exp(-t) * half;
 }
 
 export function factorial(n) {
   return gamma(n + 1);
+}
+
+// Γ(p) / (Γ(q)·Γ(r)) (r optional), directly while every Γ is comfortably in range, in
+// logs otherwise, so nCr(200.5, 100) is a number rather than ∞/∞. A pole on top gives
+// NaN; a pole underneath makes that factor 1/∞ = 0.
+function gammaRatio(p, q, r = null) {
+  if (isPole(p)) return NaN;
+  if (isPole(q) || (r !== null && isPole(r))) return 0;
+  const args = r === null ? [p, q] : [p, q, r];
+  if (args.every((v) => Math.abs(v) < 170)) {
+    return gamma(p) / (gamma(q) * (r === null ? 1 : gamma(r)));
+  }
+  let ln = lnGamma(p) - lnGamma(q);
+  let sign = gammaSign(p) * gammaSign(q);
+  if (r !== null) {
+    ln -= lnGamma(r);
+    sign *= gammaSign(r);
+  }
+  return sign * Math.exp(ln);
 }
 
 export function nCr(n, r) {
@@ -44,7 +84,7 @@ export function nCr(n, r) {
     for (let i = 1; i <= r; i++) result = (result * (n - r + i)) / i;
     return Math.round(result) === result || result > 2 ** 53 ? result : Math.round(result);
   }
-  return gamma(n + 1) / (gamma(r + 1) * gamma(n - r + 1));
+  return gammaRatio(n + 1, r + 1, n - r + 1);
 }
 
 export function nPr(n, r) {
@@ -54,7 +94,7 @@ export function nPr(n, r) {
     for (let i = 0; i < r; i++) result *= n - i;
     return result;
   }
-  return gamma(n + 1) / gamma(n - r + 1);
+  return gammaRatio(n + 1, n - r + 1);
 }
 
 // Mathematical modulo: result has the sign of the divisor (mod(-1, 3) = 2).
@@ -117,8 +157,16 @@ export function sinExact(x) {
 export function cosExact(x) {
   return nearMultiple(x, Math.PI, HALF_PI) ? 0 : Math.cos(x);
 }
+// tan is undefined at odd multiples of π/2, within the same window that makes
+// cos(π/2) exactly 0 (tan(π/2) was 1.6·10¹⁶, 11a); cot is 0 there and undefined at
+// multiples of π.
 export function tanExact(x) {
+  if (nearMultiple(x, Math.PI, HALF_PI)) return NaN;
   return nearMultiple(x, Math.PI, 0) ? 0 : Math.tan(x);
+}
+export function cotExact(x) {
+  if (nearMultiple(x, Math.PI, HALF_PI)) return 0;
+  return 1 / tanExact(x);
 }
 
 // Degree versions: reduce exactly in degrees first so sin(180°) = 0, cos(90°) = 0, tan(45°) = 1.
@@ -145,5 +193,44 @@ export function tanDeg(d) {
   if (r === 45) return 1;
   if (r === 135) return -1;
   return Math.tan((r * Math.PI) / 180);
+}
+export function cotDeg(d) {
+  return reduceDeg(d) % 180 === 90 ? 0 : 1 / tanDeg(d);
+}
+
+// round(x, n): to n decimal places (n may be negative: round(1234, −2) = 1200), halves
+// away from zero as on handhelds and spreadsheets (round(−2.5) = −3), and decimally
+// correct: the shift by 10ⁿ is made in the number's shortest decimal text, so 1.005
+// (what was typed) rounds to 1.01, where 1.005·100 would give 100.49999999999999 (11a).
+export function roundHalfAway(x, n = 0) {
+  if (!Number.isFinite(x) || !Number.isFinite(n)) return NaN;
+  n = n < 0 ? -Math.round(-n) : Math.round(n);
+  if (Math.abs(n) > 400) return n > 0 ? x : 0 * x;
+  const shift = (v, k) => {
+    if (k === 0 || v === 0) return v;
+    const [mant, exp = '0'] = String(v).split('e');
+    return Number(`${mant}e${Number(exp) + k}`);
+  };
+  const a = shift(Math.abs(x), n);
+  if (!Number.isFinite(a) || a >= 2 ** 52) return x; // already whole at this place
+  let r = Math.floor(a);
+  if (a - r >= 0.5) r += 1;
+  const out = shift(r, -n);
+  return x < 0 && out !== 0 ? -out : out + 0;
+}
+
+// log(x, b): base 10 and 2 use Math.log10 / log2, and a result within rounding of a
+// whole number k is k when b^k is exactly x, so log(1000, 10) = 3 and
+// floor(log(1000, 10)) = 3 rather than 2 (11a).
+export function logBase(x, b) {
+  if (b === undefined || b === 10) return Math.log10(x);
+  if (b === 2) return Math.log2(x);
+  if (b === Math.E) return Math.log(x);
+  const r = Math.log(x) / Math.log(b);
+  if (Number.isFinite(r)) {
+    const k = Math.round(r);
+    if (k !== r && Math.abs(r - k) <= 1e-12 * Math.max(1, Math.abs(r)) && b ** k === x) return k;
+  }
+  return r;
 }
 

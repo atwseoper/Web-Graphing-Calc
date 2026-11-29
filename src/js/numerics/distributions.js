@@ -1,6 +1,6 @@
 // Probability distributions for the distribution functions (Phase 7b). Pure module.
 //
-// Built on the special functions in stats.js (lnGamma, betaInc, gammaP / gammaQ, tCdf,
+// Built on the special functions in stats.js and special.js (lnGamma, betaInc, gammaP / gammaQ, tCdf,
 // tQuantile, normalQuantile), which the fit reports already use. Arguments follow the
 // TI-84's order, and invalid parameters (σ ≤ 0, ν ≤ 0, p outside [0, 1], a non-whole
 // number of trials…) give NaN.
@@ -16,9 +16,9 @@
 // A discrete pdf is 0 between whole numbers (no probability lies there) and a discrete
 // cdf is a step function: P(X ≤ 2.5) = P(X ≤ 2).
 import {
-  lnGamma, betaInc, gammaP, gammaQ, tCdf, tQuantile, normalQuantile,
+  betaInc, gammaP, gammaQ, tCdf, tQuantile, normalQuantile,
 } from './stats.js';
-import { nCr } from './special.js';
+import { nCr, lnGamma } from './special.js';
 
 const LN_SQRT_2PI = 0.5 * Math.log(2 * Math.PI);
 

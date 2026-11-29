@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tQuantile, tCdf, normalQuantile, chi2Sf, betaInc, gammaP, lnGamma } from '../src/js/numerics/stats.js';
+import { tQuantile, tCdf, normalQuantile, chi2Sf, betaInc, gammaP } from '../src/js/numerics/stats.js';
+import { lnGamma } from '../src/js/numerics/special.js';
 import { leastSquares } from '../src/js/numerics/qr.js';
 import { NORRIS, LONGLEY, WAMPLER } from './nist/linear.mjs';
 

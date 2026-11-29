@@ -108,13 +108,94 @@ test('integrate: accurate with error estimates', () => {
   assert.match(bad.message, /undefined or infinite for some x between −1 and 0/);
   const pole = integrate((x) => 1 / x, -1, 1);
   assert.equal(pole.ok, false);
-  assert.match(pole.message, /infinite near x = 0/);
+  assert.match(pole.message, /doesn't converge: the function goes to infinity near x = 0$/);
   const divergent = integrate((x) => 1 / x, 0, 1);
   assert.equal(divergent.ok, false);
   assert.match(divergent.message, /converge/);
   const hit = integrate((x) => 1 / (x - 0.5), 0, 1);
   assert.equal(hit.ok, false);
   assert.match(hit.message, /near x = 0.5/);
+});
+
+test('integrate: review cases (11a) – narrow peaks, single bad points, endpoint singularities', () => {
+  // A narrow peak in a wide range was missed by the first panel and accepted as 0.
+  const wide = integrate((x) => Math.exp(-x * x), -1e4, 1e4);
+  assert.ok(wide.ok && !wide.message && close(wide.value, Math.sqrt(Math.PI), 1e-12), String(wide.value));
+  const off = integrate((x) => Math.exp(-0.5 * (x - 30) ** 2) / Math.sqrt(2 * Math.PI), -100, 100);
+  assert.ok(off.ok && !off.message && close(off.value, 1, 1e-12), String(off.value));
+  // A peak away from any "nice" point, seen only by the scan check.
+  const peak = integrate((x) => 1 / (1 + ((x - 123.4) / 0.5) ** 2), -1000, 1000);
+  const peakExact = 0.5 * (Math.atan(1123.4 / 0.5) + Math.atan(876.6 / 0.5));
+  assert.ok(peak.ok && close(peak.value, peakExact, 1e-10), String(peak.value));
+  // One undefined point inside the range splits it.
+  const sinc = integrate((x) => Math.sin(x) / x, -1, 1);
+  assert.ok(sinc.ok && !sinc.message && close(sinc.value, 1.8921661407343662, 1e-14), String(sinc.value));
+  const root = integrate((x) => 1 / Math.sqrt(Math.abs(x)), -1, 1);
+  assert.ok(root.ok && !root.message && close(root.value, 4, 1e-12), String(root.value));
+  const log = integrate((x) => Math.log(Math.abs(x)), -1, 1);
+  assert.ok(log.ok && !log.message && close(log.value, -2, 1e-9), String(log.value));
+  // Si(0.7) + Si(1.3), from its series
+  const offGrid = integrate((x) => Math.sin(x - 0.3) / (x - 0.3), -1, 1);
+  assert.ok(offGrid.ok && close(offGrid.value, 1.8651802481926745, 1e-12), String(offGrid.value));
+  // Endpoint singularities that bisection alone can't reach.
+  const steep = integrate((x) => x ** -0.9, 0, 1);
+  assert.ok(steep.ok && !steep.message && close(steep.value, 10, 1e-12), String(steep.value));
+  const sqrt0 = integrate((x) => 1 / Math.sqrt(x), 0, 1);
+  assert.ok(sqrt0.ok && !sqrt0.message && close(sqrt0.value, 2, 1e-13), String(sqrt0.value));
+  // Near 1, x can only get within 1e−16 of the end, so part of the area is out of reach:
+  // it must not be reported as fine.
+  const far = integrate((x) => (1 - x) ** -0.9, 0, 1);
+  assert.ok(far.message, 'flagged');
+  // Real gaps and divergence still say so.
+  assert.match(integrate((x) => 1 / (x * x), -1, 1).message, /goes to infinity near x = 0/);
+  assert.equal(integrate((x) => Math.log(x), -1, 1).ok, false);
+  assert.match(integrate(Math.tan, 0, 3).message, /converge/);
+  // Fast oscillation over many periods converges.
+  const osc = integrate((x) => Math.sin(300 * x), 0, 10);
+  assert.ok(osc.ok && !osc.message && close(osc.value, (1 - Math.cos(3000)) / 300, 1e-9), String(osc.value));
+});
+
+test('polyRoots: close distinct roots stay separate; scaled quadratics (11a)', () => {
+  const fromRoots = (rs) => {
+    let c = [1];
+    for (const r of rs) {
+      const n = Array(c.length + 1).fill(0);
+      for (let i = 0; i < c.length; i++) {
+        n[i + 1] += c[i];
+        n[i] -= r * c[i];
+      }
+      c = n;
+    }
+    return c;
+  };
+  // x^80 − 1: 80 simple roots on the unit circle (was 11 roots, multiplicities up to 24).
+  const c80 = Array(81).fill(0);
+  c80[0] = -1;
+  c80[80] = 1;
+  const r80 = polyRoots(c80);
+  assert.equal(r80.roots.length, 80);
+  assert.ok(r80.roots.every((z) => z.multiplicity === 1 && z.residual < 1e-13 && Math.abs(Math.hypot(z.re, z.im) - 1) < 1e-12));
+  // 13 roots 0.05 apart are badly conditioned, but they are 13 roots, not one ×13.
+  const r13 = polyRoots(fromRoots(Array.from({ length: 13 }, (_, i) => 1 + 0.05 * i)));
+  assert.equal(r13.roots.length, 13);
+  assert.ok(r13.roots.every((z) => z.multiplicity === 1 && z.residual < 1e-13));
+  // Exact repeated roots are still grouped, and the group's centre is refined.
+  const r10 = polyRoots(fromRoots(Array(10).fill(3)));
+  assert.deepEqual(r10.roots.map((z) => [z.re, z.im, z.multiplicity]), [[3, 0, 10]]);
+  const mixed = polyRoots(fromRoots([0.1, 0.1, 0.1, 0.1, 0.1, -2]));
+  assert.deepEqual(mixed.roots.map((z) => [Math.round(z.re * 1e9) / 1e9, z.im, z.multiplicity]), [[-2, 0, 1], [0.1, 0, 5]]);
+  const zeros = polyRoots(fromRoots([0, 0, 0, 1, 1]));
+  assert.deepEqual(zeros.roots.map((z) => [z.re, z.multiplicity]), [[0, 3], [1, 2]]);
+  // Well-separated roots are accurate.
+  const w = polyRoots(fromRoots([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+  assert.ok(w.roots.every((z, i) => Math.abs(z.re - (i + 1)) < 1e-9 && z.im === 0));
+  // Quadratics with huge coefficients (b² overflowed).
+  const big = polyRoots([1e200, 3e200, 1e200]);
+  assert.ok(close(big.roots[0].re, -(3 + Math.sqrt(5)) / 2, 1e-15) && close(big.roots[1].re, -(3 - Math.sqrt(5)) / 2, 1e-15));
+  const spread = polyRoots([1, -1e200, 1]);
+  assert.deepEqual(spread.roots.map((z) => z.re), [1e-200, 1e200]);
+  const cplx = polyRoots([1e200, 0, 1e200]);
+  assert.deepEqual(cplx.roots.map((z) => [z.re, z.im]), [[0, 1], [0, -1]]);
 });
 
 test('polyRoots: real, complex and repeated roots', () => {

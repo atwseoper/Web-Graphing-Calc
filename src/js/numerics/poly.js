@@ -5,7 +5,9 @@
 // Degrees 1 and 2 use closed forms (the quadratic in its cancellation-free form);
 // higher degrees use the Aberth–Ehrlich method, polished with Newton steps.
 // Repeated roots are reported once with their multiplicity (the mean of the
-// cluster, which is more accurate than its members).
+// cluster, which is more accurate than its members). A cluster only counts as a
+// repeated root when p and its derivatives up to order m − 1 all vanish there to
+// rounding level (11a), so distinct roots that happen to be close stay separate.
 
 const EPS = 2.220446049250313e-16;
 
@@ -110,11 +112,11 @@ function polish(c, re, im) {
 }
 
 // A root of multiplicity m is a simple root of the (m−1)th derivative, where Newton's
-// method converges quickly and accurately. Steps are kept while they stay close.
-function refineRepeated(c, re, im, m) {
+// method converges quickly and accurately. Steps are kept while they stay within
+// maxMove of the start (the cluster's own size: its mean can be off by that much).
+function refineRepeated(c, re, im, m, maxMove) {
   let d = [...c];
   for (let k = 1; k < m; k++) d = d.slice(1).map((v, i) => v * (i + 1));
-  const start = Math.hypot(re, im);
   let r = re;
   let i = im;
   for (let s = 0; s < 8; s++) {
@@ -126,7 +128,26 @@ function refineRepeated(c, re, im, m) {
     if (Math.hypot(wr, wi) <= EPS * Math.max(1, Math.hypot(r, i))) break;
   }
   const moved = Math.hypot(r - re, i - im);
-  return moved <= 1e-3 * Math.max(1, start) ? [r, i] : [re, im];
+  return moved <= maxMove ? [r, i] : [re, im];
+}
+
+// Does p have a root of multiplicity m at z? True when p^(k)(z), k = 0 … m − 1, are
+// all at the level of rounding error in evaluating them, measured against
+// Σ |d_i|·|z|^i for the k-th derivative's coefficients d. For distinct roots that are
+// merely close (13 roots 0.05 apart), the higher derivatives are far from 0 there.
+const REPEAT_TOL = 64;
+function repeatedAt(c, re, im, m) {
+  const n = c.length - 1;
+  const r = Math.hypot(re, im);
+  let d = [...c];
+  for (let k = 0; k < m; k++) {
+    if (k > 0) d = d.slice(1).map((v, i) => v * (i + 1));
+    const { pr, pi } = polyEval(d, re, im);
+    let size = 0;
+    for (let i = d.length - 1; i >= 0; i--) size = size * r + Math.abs(d[i]);
+    if (Math.hypot(pr, pi) > REPEAT_TOL * (n + 1) * EPS * size) return false;
+  }
+  return true;
 }
 
 export function polyRoots(coeffs) {
@@ -142,14 +163,15 @@ export function polyRoots(coeffs) {
     c.shift();
     zeros++;
   }
-  for (let k = 0; k < zeros; k++) raw.push([0, 0]);
   const n = c.length - 1;
   let iterations = 0;
   let converged = true;
   if (n === 1) {
     raw.push([-c[0] / c[1], 0]);
   } else if (n === 2) {
-    const [cc, b, a] = c;
+    // Scaled by the largest coefficient, so b² and 4ac can't overflow (11a).
+    const s = Math.max(Math.abs(c[0]), Math.abs(c[1]), Math.abs(c[2]));
+    const [cc, b, a] = [c[0] / s, c[1] / s, c[2] / s];
     const disc = b * b - 4 * a * cc;
     if (disc >= 0) {
       const q = -0.5 * (b + (b >= 0 ? 1 : -1) * Math.sqrt(disc));
@@ -169,9 +191,12 @@ export function polyRoots(coeffs) {
   }
 
   // Group repeated roots. A root of multiplicity m can only be found to about ε^(1/m),
-  // so m roots count as one repeated root when they all lie within a few ε^(1/m) of
-  // their mean. Distinct roots that are close together stay separate.
+  // so m roots are a candidate group when they all lie within a few ε^(1/m) of their
+  // mean. That alone merges distinct roots once m is large (4·ε^(1/24) is 0.9), so a
+  // candidate is accepted only if p, p′, …, p^(m−1) all nearly vanish at its centre
+  // (see repeatedAt); otherwise smaller groups are tried, down to single roots.
   const groups = [];
+  if (zeros) groups.push({ re: 0, im: 0, multiplicity: zeros });
   const used = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) {
     if (used[i]) continue;
@@ -179,19 +204,26 @@ export function polyRoots(coeffs) {
     for (let j = 0; j < raw.length; j++) if (!used[j]) order.push(j);
     const dist = (j) => Math.hypot(raw[j][0] - raw[i][0], raw[j][1] - raw[i][1]);
     order.sort((p, q) => dist(p) - dist(q));
-    let best = [i];
+    const candidates = [];
     for (let m = 2; m <= Math.min(order.length, 24); m++) {
       const members = order.slice(0, m);
       const re = members.reduce((acc, j) => acc + raw[j][0], 0) / m;
       const im = members.reduce((acc, j) => acc + raw[j][1], 0) / m;
       const tol = 4 * EPS ** (1 / m) * Math.max(1, Math.hypot(re, im));
-      if (members.every((j) => Math.hypot(raw[j][0] - re, raw[j][1] - im) <= tol)) best = members;
+      if (members.every((j) => Math.hypot(raw[j][0] - re, raw[j][1] - im) <= tol)) candidates.push({ members, re, im, tol });
     }
-    for (const j of best) used[j] = 1;
-    let re = best.reduce((acc, j) => acc + raw[j][0], 0) / best.length;
-    let im = best.reduce((acc, j) => acc + raw[j][1], 0) / best.length;
-    if (best.length > 1) [re, im] = refineRepeated(c, re, im, best.length);
-    groups.push({ re, im, multiplicity: best.length });
+    let group = { members: [i], re: raw[i][0], im: raw[i][1] };
+    for (let k = candidates.length - 1; k >= 0; k--) {
+      const cand = candidates[k];
+      const m = cand.members.length;
+      const [re, im] = refineRepeated(c, cand.re, cand.im, m, cand.tol);
+      if (repeatedAt(c, re, im, m)) {
+        group = { members: cand.members, re, im };
+        break;
+      }
+    }
+    for (const j of group.members) used[j] = 1;
+    groups.push({ re: group.re, im: group.im, multiplicity: group.members.length });
   }
   const full = coeffs.slice(0, degree + 1);
   const scale = full.reduce((m, v) => Math.max(m, Math.abs(v)), 0);

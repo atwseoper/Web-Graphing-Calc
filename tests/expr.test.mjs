@@ -4,7 +4,7 @@ import { tokenize } from '../src/js/expr/tokenizer.js';
 import { parse } from '../src/js/expr/parser.js';
 import { analyse } from '../src/js/expr/model.js';
 import { formatNumber, formatCoordinate } from '../src/js/expr/format.js';
-import { gamma, realPow, mod, nCr } from '../src/js/numerics/special.js';
+import { gamma, realPow, mod, nCr, nPr, factorial, lnGamma } from '../src/js/numerics/special.js';
 
 const close = (a, b, tol = 1e-12) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
 
@@ -295,6 +295,61 @@ test('special functions', () => {
   assert.equal(realPow(2, 3), 8);
   assert.equal(mod(7, -3), -2);
   assert.equal(nCr(52, 5), 2598960);
+});
+
+test('rounding, logs and tan poles (11a)', () => {
+  // round: decimally correct, halves away from zero (D68).
+  assert.equal(val('round(1.005, 2)'), 1.01);
+  assert.equal(val('round(-1.005, 2)'), -1.01);
+  assert.equal(val('round(2.675, 2)'), 2.68);
+  assert.equal(val('round(-2.5)'), -3);
+  assert.equal(val('round(2.5)'), 3);
+  assert.equal(val('round(-0.5)'), -1);
+  assert.ok(Object.is(val('round(-0.4)'), 0));
+  assert.equal(val('round(1234, -2)'), 1200);
+  assert.equal(val('round(-1250, -2)'), -1300);
+  assert.equal(val('round(0.1 + 0.2, 15)'), 0.3);
+  assert.equal(val('round(1e21, 2)'), 1e21);
+  // log: exact whole results.
+  assert.equal(val('log(1000, 10)'), 3);
+  assert.equal(val('floor(log(1000, 10))'), 3);
+  assert.equal(val('log(8, 2)'), 3);
+  assert.equal(val('log(243, 3)'), 5);
+  assert.equal(val('log(125, 5)'), 3);
+  assert.equal(val('log(0.001, 10)'), -3);
+  assert.ok(close(val('log(10, 3)'), 2.095903274289385, 1e-15));
+  // tan is undefined at odd multiples of π/2, as tan(90°) is; cot is 0 there.
+  assert.ok(Number.isNaN(val('tan(pi/2)')));
+  assert.ok(Number.isNaN(val('tan(3pi/2)')));
+  assert.ok(Number.isNaN(val('tan(-pi/2)')));
+  assert.equal(val('tan(pi)'), 0);
+  assert.ok(close(val('tan(1)'), Math.tan(1), 1e-15));
+  assert.ok(Number.isFinite(val('tan(1.5707963)')));
+  assert.equal(val('cot(pi/2)'), 0);
+  assert.equal(val('cot(90)', 'deg'), 0);
+  assert.equal(val('cot(45)', 'deg'), 1);
+  assert.ok(Number.isNaN(val('tan(90)', 'deg')));
+});
+
+test('gamma above 142, and nCr / nPr of non-whole numbers (11a)', () => {
+  // Reference values from Python's math.gamma / math.lgamma.
+  const rel = (a, b) => Math.abs(a / b - 1);
+  assert.ok(rel(gamma(142.5), 2.259909109986532e244) < 1e-12);
+  assert.ok(rel(gamma(150.5), 4.661072627097377e261) < 1e-12);
+  assert.ok(rel(gamma(171.5), 9.483367566824801e307) < 1e-12);
+  assert.ok(rel(factorial(150.5), 7.014914303781553e263) < 1e-12);
+  assert.equal(gamma(171.7), Infinity);
+  for (let x = 0.75; x < 171; x += 3.7) assert.ok(rel(gamma(x), Math.exp(lnGamma(x))) < 2e-13, String(x));
+  assert.ok(rel(nCr(200.5, 100), 1.278162524755702e59) < 1e-12);
+  assert.ok(rel(nPr(200.5, 100), 1.1928607115772382e217) < 1e-12);
+  // Small non-whole arguments, and signs below 0.
+  assert.ok(close(nCr(5.5, 2), 12.375, 1e-13));
+  assert.ok(close(nCr(-0.5, 2), 0.375, 1e-13));
+  assert.ok(close(nPr(3.5, 1), 3.5, 1e-13));
+  assert.ok(close(lnGamma(-0.5), Math.log(2 * Math.sqrt(Math.PI)), 1e-13));
+  // A pole underneath gives 0; on top, undefined.
+  assert.equal(nCr(2.5, -1), 0);
+  assert.ok(Number.isNaN(nCr(-3, 0.5)));
 });
 
 test('symbol shortcuts: theta, pi, <= and >= as typed', async () => {

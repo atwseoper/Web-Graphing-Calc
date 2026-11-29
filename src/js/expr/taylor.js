@@ -20,8 +20,7 @@
 // costs O(n²) per operation. (Repeated symbolic derivatives, the plan in 7.1, grow
 // exponentially: the 10th derivative of 1/(1 + x²) has millions of terms – D52.)
 import { FUNCTIONS } from './builtins.js';
-import { realPow } from '../numerics/special.js';
-import { lnGamma } from '../numerics/stats.js';
+import { realPow, lnGamma, roundHalfAway } from '../numerics/special.js';
 import { normalCdf, tCdfAt, chi2Cdf } from '../numerics/distributions.js';
 import { exactSeries } from './taylor-exact.js';
 import { factorialOf } from '../numerics/rational.js';
@@ -335,8 +334,9 @@ class SeriesEval {
       case 'ceil': return this.stepFn(a, Math.ceil, Number.isInteger);
       case 'round': {
         if (args.length === 2 && !this.isConst(args[1])) throw new NoSeries('complex');
-        const f = args.length === 2 ? 10 ** Math.round(args[1][0]) : 1;
-        return this.stepFn(a, (v) => Math.round(v * f) / f, (v) => Number.isInteger(v * f - 0.5));
+        const n = args.length === 2 ? args[1][0] : 0;
+        const f = 10 ** roundHalfAway(n);
+        return this.stepFn(a, (v) => roundHalfAway(v, n), (v) => Number.isInteger(v * f - 0.5));
       }
       case 'min':
       case 'max': {

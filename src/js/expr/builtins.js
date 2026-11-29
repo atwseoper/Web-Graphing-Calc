@@ -1,6 +1,7 @@
 // Built-in functions and constants.
 import {
-  gamma, nCr, nPr, mod, sinExact, cosExact, tanExact, sinDeg, cosDeg, tanDeg,
+  gamma, nCr, nPr, mod, sinExact, cosExact, tanExact, cotExact, sinDeg, cosDeg, tanDeg, cotDeg,
+  roundHalfAway, logBase,
 } from '../numerics/special.js';
 import { DISTRIBUTION_FUNCTIONS } from '../numerics/distributions.js';
 import {
@@ -27,7 +28,7 @@ export const FUNCTIONS = {
   tan: trig(tanExact, tanDeg),
   sec: trig((x) => 1 / cosExact(x), (x) => 1 / cosDeg(x)),
   csc: trig((x) => 1 / sinExact(x), (x) => 1 / sinDeg(x)),
-  cot: trig((x) => 1 / tanExact(x), (x) => 1 / tanDeg(x)),
+  cot: trig(cotExact, cotDeg),
   asin: inverseTrig(Math.asin),
   acos: inverseTrig(Math.acos),
   atan: inverseTrig(Math.atan),
@@ -39,17 +40,13 @@ export const FUNCTIONS = {
   atanh: plain([1, 1], Math.atanh),
   exp: plain([1, 1], Math.exp),
   ln: plain([1, 1], Math.log),
-  log: plain([1, 2], (x, b) => (b === undefined ? Math.log10(x) : Math.log(x) / Math.log(b))),
+  log: plain([1, 2], logBase),
   sqrt: plain([1, 1], Math.sqrt),
   cbrt: plain([1, 1], Math.cbrt),
   abs: plain([1, 1], Math.abs),
   floor: plain([1, 1], Math.floor),
   ceil: plain([1, 1], Math.ceil),
-  round: plain([1, 2], (x, n) => {
-    if (n === undefined) return Math.round(x);
-    const f = 10 ** Math.round(n);
-    return Math.round(x * f) / f;
-  }),
+  round: plain([1, 2], (x, n) => roundHalfAway(x, n ?? 0)),
   sign: plain([1, 1], Math.sign),
   min: plain([1, Infinity], Math.min),
   max: plain([1, Infinity], Math.max),
