@@ -19,6 +19,7 @@ const PREC = { cmp: 0, add: 1, mul: 2, neg: 3, pow: 4, atom: 5 };
 
 const FN_NAMES = {
   asin: ['sin', '-1'], acos: ['cos', '-1'], atan: ['tan', '-1'],
+  asec: ['sec', '-1'], acsc: ['csc', '-1'], acot: ['cot', '-1'],
   asinh: ['sinh', '-1'], acosh: ['cosh', '-1'], atanh: ['tanh', '-1'],
   ncr: 'nCr', npr: 'nPr', gamma: 'Γ',
   invnorm: 'invNorm', invt: 'invT', chi2pdf: 'χ²pdf', chi2cdf: 'χ²cdf',

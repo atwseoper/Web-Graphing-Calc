@@ -324,6 +324,23 @@ class SeriesEval {
         const r = this.integral(Math.atan(a[0]), this.div(this.deriv(a), this.add(this.const(1), this.mul(a, a))));
         return this.deg ? this.scale(r, R2D) : r;
       }
+      case 'acot': {
+        const g = this.div(this.deriv(a), this.add(this.const(1), this.mul(a, a)));
+        const r = this.integral(Math.PI / 2 - Math.atan(a[0]), this.scale(g, -1));
+        return this.deg ? this.scale(r, R2D) : r;
+      }
+      case 'asec':
+      case 'acsc': {
+        // d/du asec u = 1/(|u|·√(u² − 1)); acsc is its negative.
+        if (!(Math.abs(a[0]) >= 1)) throw this.undefinedAt(0);
+        if (Math.abs(a[0]) === 1 && !this.isConst(a)) throw this.undefinedAt(1);
+        const absA = a[0] < 0 ? this.scale(a, -1) : a;
+        const root = this.powConst(this.sub(this.mul(a, a), this.const(1)), 0.5);
+        const g = this.div(this.deriv(a), this.mul(absA, root));
+        const v = name === 'asec' ? Math.acos(1 / a[0]) : Math.asin(1 / a[0]);
+        const r = this.integral(v, name === 'asec' ? g : this.scale(g, -1));
+        return this.deg ? this.scale(r, R2D) : r;
+      }
       case 'sinh': return this.sinhCosh(a)[0];
       case 'cosh': return this.sinhCosh(a)[1];
       case 'tanh': {

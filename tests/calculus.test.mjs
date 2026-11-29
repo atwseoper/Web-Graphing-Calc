@@ -172,6 +172,9 @@ test('Taylor polynomials of everything else the parser accepts', () => {
   near('y = log(x, 2)', 3, Math.log2);
   near('y = sec(x) + csc(x) + cot(x)', 0.7, (x) => 1 / Math.cos(x) + 1 / Math.sin(x) + 1 / Math.tan(x));
   near('y = asin(x) + acos(x/2)', 0.3, (x) => Math.asin(x) + Math.acos(x / 2));
+  near('y = asec(x) + acsc(x)', 1.7, (x) => Math.acos(1 / x) + Math.asin(1 / x));
+  near('y = asec(x) - acsc(x)', -2.5, (x) => Math.acos(1 / x) - Math.asin(1 / x));
+  near('y = acot(x)', -0.6, (x) => Math.PI / 2 - Math.atan(x));
   near('y = sinh(x) cosh(x) tanh(x)', 0.4, (x) => Math.sinh(x) * Math.cosh(x) * Math.tanh(x));
   near('y = asinh(x) + acosh(x + 2) + atanh(x/2)', 0.4, (x) => Math.asinh(x) + Math.acosh(x + 2) + Math.atanh(x / 2));
   near('y = abs(x) + floor(x) + ceil(x) + round(x) + sign(x)', -1.3, (x) => Math.abs(x) + Math.floor(x) + Math.ceil(x) + Math.round(x) + Math.sign(x));

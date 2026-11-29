@@ -32,6 +32,11 @@ export const FUNCTIONS = {
   asin: inverseTrig(Math.asin),
   acos: inverseTrig(Math.acos),
   atan: inverseTrig(Math.atan),
+  // Inverse sec, csc and cot (11c, D68): principal values asec in [0, π], acsc in
+  // [−π/2, π/2], both for |x| ≥ 1, and acot in (0, π), continuous (acot(0) = π/2).
+  asec: inverseTrig((x) => (Math.abs(x) >= 1 ? Math.acos(1 / x) : NaN)),
+  acsc: inverseTrig((x) => (Math.abs(x) >= 1 ? Math.asin(1 / x) : NaN)),
+  acot: inverseTrig((x) => Math.PI / 2 - Math.atan(x)),
   sinh: plain([1, 1], Math.sinh),
   cosh: plain([1, 1], Math.cosh),
   tanh: plain([1, 1], Math.tanh),
@@ -75,6 +80,7 @@ export const LIST_FUNCTIONS = new Set(['length', 'mean', 'median', 'stdev', 'std
 // Alternative spellings accepted when typing.
 export const ALIASES = {
   arcsin: 'asin', arccos: 'acos', arctan: 'atan',
+  arcsec: 'asec', arccsc: 'acsc', arccot: 'acot',
   arsinh: 'asinh', arcosh: 'acosh', artanh: 'atanh',
   sgn: 'sign', ncr: 'ncr', npr: 'npr',
   'χ2pdf': 'chi2pdf', 'χ2cdf': 'chi2cdf',
@@ -99,9 +105,18 @@ export const WORDS = (() => {
   return words;
 })();
 
-// Functions whose ^-1 means the inverse function (sin^-1 x = asin x).
+// Functions whose ^-1 means the inverse function (sin^-1 x = asin x). ^-1 after any
+// other function is an error (11c, D68): sec^-1 used to mean the reciprocal, 1/sec.
 export const INVERSE_OF = {
-  sin: 'asin', cos: 'acos', tan: 'atan', sinh: 'asinh', cosh: 'acosh', tanh: 'atanh',
+  sin: 'asin', cos: 'acos', tan: 'atan', sec: 'asec', csc: 'acsc', cot: 'acot',
+  sinh: 'asinh', cosh: 'acosh', tanh: 'atanh',
+};
+
+// What to write instead of f^-1 for functions with no inverse in INVERSE_OF.
+export const NO_INVERSE_HINT = {
+  ln: 'e^x (or exp(x))', log: '10^x', exp: 'ln(x)', sqrt: 'x^2', cbrt: 'x^3',
+  asin: 'sin(x)', acos: 'cos(x)', atan: 'tan(x)', asec: 'sec(x)', acsc: 'csc(x)', acot: 'cot(x)',
+  asinh: 'sinh(x)', acosh: 'cosh(x)', atanh: 'tanh(x)',
 };
 
 // Σ and Π: sum(expr, k, from, to), prod(expr, k, from, to).
