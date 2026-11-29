@@ -297,6 +297,35 @@ test('special functions', () => {
   assert.equal(nCr(52, 5), 2598960);
 });
 
+test('asec, acsc, acot and ^-1 after functions (11c)', () => {
+  // sec^-1 used to be 1/sec (sec^-1(2) gave cos 2).
+  assert.equal(val('sec^-1(2)'), val('acos(1/2)'));
+  assert.ok(close(val('sec^-1(2)'), Math.PI / 3, 1e-15));
+  assert.ok(close(val('csc^-1 2'), Math.PI / 6, 1e-15));
+  assert.ok(close(val('cot^-1(1)'), Math.PI / 4, 1e-15));
+  assert.ok(close(val('arcsec(-2)'), 2 * Math.PI / 3, 1e-15));
+  assert.ok(close(val('arccsc(-2)'), -Math.PI / 6, 1e-15));
+  // acot is continuous, between 0 and π.
+  assert.ok(close(val('acot(0)'), Math.PI / 2, 1e-15));
+  assert.ok(close(val('acot(-1)'), 3 * Math.PI / 4, 1e-15));
+  assert.ok(close(val('acot(1e9)'), 1e-9, 1e-9));
+  assert.ok(Number.isNaN(val('asec(0.5)')) && Number.isNaN(val('acsc(-0.9)')));
+  assert.ok(close(val('asec(2)', 'deg'), 60, 1e-13));
+  assert.ok(close(val('acot(1)', 'deg'), 45, 1e-13));
+  // The reciprocal is still there, written as a power of the bracket.
+  assert.ok(close(val('(sec 2)^-1'), Math.cos(2), 1e-15));
+  assert.ok(close(val('sec^2(1)'), 1 / Math.cos(1) ** 2, 1e-15));
+  // ^-1 after a function with no inverse here is an error saying what to write.
+  const err = (t) => analyse([]).evaluate(t).error?.message ?? '';
+  assert.match(err('ln^-1(2)'), /inverse write e\^x .*\(ln\(x\)\)\^-1/);
+  assert.match(err('log^-1(100)'), /10\^x/);
+  assert.match(err('exp^-1 x'), /inverse write ln\(x\)/);
+  assert.match(err('sqrt^-1(4)'), /x\^2/);
+  assert.match(err('asin^-1(0.5)'), /sin\(x\)/);
+  // They are reserved words, pretty-printed as sec⁻¹.
+  assert.ok(analyse([{ text: 'y = asec(x)' }]).rows[0].f);
+});
+
 test('rounding, logs and tan poles (11a)', () => {
   // round: decimally correct, halves away from zero (D68).
   assert.equal(val('round(1.005, 2)'), 1.01);

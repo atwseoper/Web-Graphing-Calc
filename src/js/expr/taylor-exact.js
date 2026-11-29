@@ -281,7 +281,7 @@ class ExactEval {
   }
 
   call(node, bound) {
-    if (this.env.angle === 'deg' && ['sin', 'cos', 'tan', 'sec', 'csc', 'cot', 'asin', 'acos', 'atan'].includes(node.name)) {
+    if (this.env.angle === 'deg' && ['sin', 'cos', 'tan', 'sec', 'csc', 'cot', 'asin', 'acos', 'atan', 'asec', 'acsc', 'acot'].includes(node.name)) {
       throw inexact(); // π/180 appears
     }
     const args = node.args.map((a) => this.eval(a, bound));

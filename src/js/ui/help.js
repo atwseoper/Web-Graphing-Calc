@@ -354,7 +354,9 @@ function typingPage() {
       ul(
         'Letters are single names: ab means a × b.',
         'Next to each other means multiply: 2x, 3sin(x), (x + 1)(x − 1).',
-        'sin 2x means sin(2x); sin^2 x means (sin x)²; sin^-1 x means asin x.',
+        'sin 2x means sin(2x); sin^2 x means (sin x)²; sin^-1 x means asin x, and the same for cos, tan, sec, csc, cot, sinh, cosh and tanh.',
+        'asec, acsc and acot (sec⁻¹, csc⁻¹, cot⁻¹) are the inverse functions: asec x = acos(1/x) and acsc x = asin(1/x), for |x| ≥ 1; acot x = π/2 − atan x, between 0 and π (acot 0 = π/2).',
+        'For 1/sec x, write (sec x)^-1 or 1/sec(x). ^-1 straight after ln, log, exp or √ isn\'t allowed, because it could mean either: write e^x, 10^x or x^2 for the inverse, or (ln x)^-1 for 1 over.',
         '1/2x means (1/2)·x, as on most calculators. Write 1/(2x) for the other meaning.',
       ),
     ),

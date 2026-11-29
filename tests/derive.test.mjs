@@ -46,6 +46,8 @@ test('derive: matches numeric slopes across the function library', () => {
     ['log(x)', 2.5], ['log(x, 2)', 3], ['cbrt(x)', -2], ['2^x·3^(-x)', 1.2], ['x^x', 1.3],
     ['mod(x, 2)', 0.7], ['min(x, 1 - x)', 0.2], ['max(x^2, 2)', 1.9], ['x^(1/3)', -8],
     ['sum(x^k/k!, k, 0, 6)', 1.1], ['gamma(x)', 2.5], ['x!', 1.5], ['nCr(x, 2)', 4.5],
+    ['asec(x) + acsc(x) + acot(x)', 1.7], ['asec(x) + acsc(x) + acot(x)', -2.3], ['acot(x^2)', -0.4],
+    ['sec^-1(x + 3)', 0.5],
   ];
   for (const [text, x] of cases) {
     const d = symbolic(text);
@@ -58,6 +60,8 @@ test('derive: degree mode scales trig derivatives', () => {
   assert.ok(close(d.f(60), (Math.PI / 180) * 0.5));
   const inv = symbolic('atan(x)', 'deg');
   assert.ok(close(inv.f(1), (180 / Math.PI) * 0.5));
+  const as = symbolic('asec(x) + acot(x)', 'deg');
+  assert.ok(close(as.f(2), (180 / Math.PI) * (1 / (2 * Math.sqrt(3)) - 1 / 5)));
 });
 
 test("derive: f'(x), f''(x) and user functions inside rows", () => {

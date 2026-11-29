@@ -350,6 +350,9 @@ function deriveCall(node, d, numeric, deg) {
     case 'asin': return invTrig(div(one, call('sqrt', sub(one, pow(u, two)))));
     case 'acos': return invTrig(neg(div(one, call('sqrt', sub(one, pow(u, two))))));
     case 'atan': return invTrig(div(one, add(one, pow(u, two))));
+    case 'asec': return invTrig(div(one, mul(call('abs', u), call('sqrt', sub(pow(u, two), one)))));
+    case 'acsc': return invTrig(neg(div(one, mul(call('abs', u), call('sqrt', sub(pow(u, two), one))))));
+    case 'acot': return invTrig(neg(div(one, add(one, pow(u, two)))));
     case 'sinh': return chain(call('cosh', u));
     case 'cosh': return chain(call('sinh', u));
     case 'tanh': return chain(sub(one, pow(call('tanh', u), two)));

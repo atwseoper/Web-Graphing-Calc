@@ -41,7 +41,7 @@
 // Comparisons are only allowed inside braces.
 import { ExprError } from './errors.js';
 import { tokenize } from './tokenizer.js';
-import { isFunctionName, INVERSE_OF, SERIES } from './builtins.js';
+import { isFunctionName, INVERSE_OF, NO_INVERSE_HINT, SERIES } from './builtins.js';
 
 const BP = { add: 10, mul: 20, neg: 30, pow: 40, fact: 50, index: 60 };
 const COMPARISONS = new Set(['<', '>', '<=', '>=']);
@@ -464,8 +464,13 @@ class Parser {
     if (this.isOp('^')) {
       const caret = this.next();
       const exponent = this.functionPower(caret);
-      if (exponent.type === 'neg' && exponent.arg.type === 'num' && exponent.arg.value === 1 && INVERSE_OF[name]) {
+      const minusOne = exponent.type === 'neg' && exponent.arg.type === 'num' && exponent.arg.value === 1;
+      if (minusOne && INVERSE_OF[name]) {
         name = INVERSE_OF[name];
+      } else if (minusOne && !SERIES.has(name)) {
+        const shown = nameTok.value;
+        const inv = NO_INVERSE_HINT[name] ? `for its inverse write ${NO_INVERSE_HINT[name]}; ` : '';
+        throw new ExprError(`${shown}^-1 is ambiguous: ${inv}for 1/${shown}(x) write (${shown}(x))^-1`, nameTok.start, caret.end + 2);
       } else {
         power = exponent;
       }
