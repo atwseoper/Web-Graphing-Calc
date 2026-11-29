@@ -327,7 +327,7 @@ class ExactEval {
       case 'floor': return this.step(a[0].floor());
       case 'ceil': return this.step(a[0].neg().floor().neg());
       case 'round': {
-        // Half up, as Math.round.
+        // Halves away from zero, as roundHalfAway (D68).
         let f = ONE;
         if (args.length === 2) {
           if (!this.isConst(args[1]) || !args[1][0].isInteger()) throw inexact();
@@ -335,7 +335,10 @@ class ExactEval {
           if (Math.abs(d) > 300) throw inexact();
           f = d >= 0 ? new Rational(10n ** BigInt(d)) : new Rational(1n, 10n ** BigInt(-d));
         }
-        return this.step(a[0].mul(f).add(new Rational(1n, 2n)).floor().div(f));
+        const half = new Rational(1n, 2n);
+        const v = a[0].mul(f);
+        const r = v.sign() < 0 ? v.neg().add(half).floor().neg() : v.add(half).floor();
+        return this.step(r.div(f));
       }
       case 'min':
       case 'max': {
