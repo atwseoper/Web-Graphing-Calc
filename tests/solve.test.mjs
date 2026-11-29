@@ -43,6 +43,20 @@ test('solveEquation: one unknown, with residuals and graph rows', () => {
   assert.equal(solveEquation(A, '   ').empty, true);
 });
 
+test('touching roots to full precision (11b)', () => {
+  const A = analyse([]);
+  // sin(x) = 1 was 1.57079632733 (wrong in the 10th figure).
+  const r = solveEquation(A, 'sin(x) = 1', { from: '0', to: '10' });
+  assert.deepEqual(r.roots.map((z) => z.tangential), [true, true]);
+  assert.ok(Math.abs(r.roots[0].x - Math.PI / 2) <= 4e-16 * Math.PI, String(r.roots[0].x));
+  // (cos snaps to 0 within a few ε·|x| of its zeros, so 15 figures here.)
+  assert.ok(Math.abs(r.roots[1].x - 5 * Math.PI / 2) <= 1e-14 * 5 * Math.PI, String(r.roots[1].x));
+  const sq = solveEquation(A, '(x - 1/3)^2 = 0', { from: '-2', to: '2' });
+  assert.ok(Math.abs(sq.roots[0].x - 1 / 3) < 1e-15);
+  const c2 = solveEquation(A, 'cos(x)^2 = 0', { from: '0', to: '7' });
+  assert.ok(c2.roots.every((z, k) => Math.abs(z.x - (2 * k + 1) * Math.PI / 2) < 1e-14));
+});
+
 test('solveEquation: solving a formula for any unknown', () => {
   const r = solveEquation(A, 'v = u + a t', { solveFor: 't', given: { v: '20', u: '5', a: '9.8' } });
   assert.equal(r.solveFor, 't');

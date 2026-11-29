@@ -3,7 +3,9 @@
 // brent()      Brent's method on a bracket [a, b] with f(a), f(b) of opposite sign.
 // findRoots()  every root in [a, b] that a sampling scan can see: sign changes are
 //              refined with Brent (then Newton if a derivative is given), and touching
-//              roots (x² at 0) are found as minima of |f| that reach zero. Poles and
+//              roots (x² at 0) are found as minima of |f| that reach zero – accurate
+//              only to about √ε that way, so with a derivative they are refined as
+//              roots of f′ (sin(x) = 1 at π/2 to full precision, 11b). Poles and
 //              jumps where f changes sign without passing through zero are rejected.
 //              The scan can miss roots closer together than the sample spacing, so
 //              callers should say which range was searched.
@@ -131,6 +133,19 @@ export function findRoots(f, a, b, opts = {}) {
     }
     return { x, fx, iterations, ...extra };
   };
+  // A touching root at x (a minimum of |f|): with a derivative, the root of f′ in the
+  // same interval, if f′ changes sign there and f is at least as small at it.
+  const touching = (x, fx, iterations, lo, hi) => {
+    const out = { x, fx, iterations, tangential: true };
+    if (!opts.df) return out;
+    const d0 = opts.df(lo);
+    const d1 = opts.df(hi);
+    const r = brent(opts.df, lo, hi, { fa: d0, fb: d1 });
+    if (!r || !r.converged) return out;
+    const fr = f(r.x);
+    if (!(Number.isFinite(fr) && Math.abs(fr) <= Math.abs(fx) + 4 * EPS * Math.max(1, Math.abs(f(lo)), Math.abs(f(hi))))) return out;
+    return { x: r.x, fx: fr, iterations: iterations + r.iterations, tangential: true };
+  };
   const bracket = (x0, x1, f0, f1) => {
     const r = brent(f, x0, x1, { fa: f0, fb: f1 });
     if (r && isRealRoot(r.fx, f0, f1)) push(polish(r.x, r.fx, r.iterations));
@@ -167,7 +182,7 @@ export function findRoots(f, a, b, opts = {}) {
         bracket(xs[i - 1], m.x, y0, fm);
         bracket(m.x, xs[i + 1], fm, y1);
       } else if (Math.abs(fm) <= 1e-9 * Math.max(Math.abs(y0), Math.abs(y1))) {
-        push({ x: m.x, fx: fm, iterations: m.iterations, tangential: true });
+        push(touching(m.x, fm, m.iterations, xs[i - 1], xs[i + 1]));
       }
     }
   }

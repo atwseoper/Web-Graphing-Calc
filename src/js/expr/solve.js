@@ -332,7 +332,8 @@ export function solveSystem(analysis, texts) {
 // ---- non-linear systems (D44) -------------------------------------------------------------------
 
 // Returns { error, index? } or { unknowns, status: 'nonlinear', equations, solutions:
-//   [{ values, residual, iterations }], box, widened, graph, frame }.
+//   [{ values, residual, iterations, repeated }], box, widened, graph, frame }. A repeated
+//   solution is one where the equations touch (singular Jacobian), listed once (11b).
 function solveNonlinearSystem(analysis, eqs, unknowns) {
   const n = unknowns.length;
   if (eqs.length !== n) {
@@ -371,7 +372,7 @@ function solveNonlinearSystem(analysis, eqs, unknowns) {
   }
   const out = {
     unknowns, status: 'nonlinear', equations: eqs.length, box, widened, starts: r.starts, complete: r.complete,
-    solutions: r.solutions.map((q) => ({ values: q.x, residual: q.residual, iterations: q.iterations })),
+    solutions: r.solutions.map((q) => ({ values: q.x, residual: q.residual, iterations: q.iterations, repeated: !!q.repeated })),
     graph: [],
   };
 
