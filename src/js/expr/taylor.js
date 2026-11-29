@@ -144,33 +144,53 @@ class SeriesEval {
     }
     return r;
   }
-  // a^r for a constant r.
+  // a^r for a constant r. Whole positive powers up to 64 are repeated squaring: u^p is
+  // smoother than u there, and the usual recurrence a·c′ = p·a′·c loses everything to
+  // cancellation at high degree (cos(x)^2 about 0.7 had c₂₅ out by a factor of 7, 11b).
+  // Other powers share their singularities with ln u, so exp(p·ln u) is stable; the
+  // direct answer (the recurrence, or 1/u^|p| for whole negative p) is kept where the
+  // two agree to 10⁻⁹ in every coefficient, as it is more accurate for polynomials
+  // (where exp·ln is good to about 10⁻¹¹; a recurrence gone wrong is off by far more). Without ln (u(x0) = 0) the direct answer is all there is.
   powConst(a, p) {
     if (p === 0) return this.const(1);
+    const whole = Number.isInteger(p) && Math.abs(p) <= 64;
+    const square = (e) => {
+      let result = this.const(1);
+      let base = a;
+      for (; e > 0; e >>= 1) {
+        if (e & 1) result = this.mul(result, base);
+        if (e > 1) base = this.mul(base, base);
+      }
+      return result;
+    };
+    if (whole && p > 0) return square(p);
     if (a[0] === 0) {
       if (this.isConst(a)) return this.const(realPow(0, p));
-      if (Number.isInteger(p) && p > 0 && p <= 64) {
-        let result = this.const(1);
-        let base = a;
-        for (let e = p; e > 0; e >>= 1) {
-          if (e & 1) result = this.mul(result, base);
-          if (e > 1) base = this.mul(base, base);
-        }
-        return result;
-      }
       throw this.undefinedAt(p > 0 ? 1 : 0);
     }
     const c0 = realPow(a[0], p);
     if (!Number.isFinite(c0)) throw this.undefinedAt(0);
-    // From a·c′ = p·a′·c.
-    const r = this.zeros();
-    r[0] = c0;
-    for (let k = 1; k <= this.n; k++) {
-      let s = 0;
-      for (let j = 1; j <= k; j++) s += ((p + 1) * j - k) * a[j] * r[k - j];
-      r[k] = s / (k * a[0]);
+    let r;
+    if (whole) {
+      r = this.div(this.const(1), square(-p));
+    } else {
+      // From a·c′ = p·a′·c.
+      r = this.zeros();
+      r[0] = c0;
+      for (let k = 1; k <= this.n; k++) {
+        let s = 0;
+        for (let j = 1; j <= k; j++) s += ((p + 1) * j - k) * a[j] * r[k - j];
+        r[k] = s / (k * a[0]);
+      }
     }
-    return r;
+    if (this.isConst(a)) return r;
+    // |a|^p = exp(p·ln|a|), with the sign of c0 (a negative base gets here only with a
+    // whole power or a real one such as 1/3).
+    const lnAbs = this.ln(a[0] > 0 ? a : this.scale(a, -1));
+    const e = this.scale(this.exp(this.scale(lnAbs, p)), Math.sign(c0));
+    e[0] = c0;
+    const agree = r.every((v, k) => Math.abs(v - e[k]) <= 1e-9 * Math.abs(e[k]));
+    return agree ? r : e;
   }
   pow(a, b) {
     if (this.isConst(b)) return this.powConst(a, b[0]);
@@ -492,11 +512,13 @@ class SeriesEval {
   }
 }
 
-// Does an exact coefficient match its decimal one (to rounding, relative to the size of
-// the coefficients)?
+// Does an exact coefficient match its decimal one? Each to 10⁻⁹ of its own size (an
+// exact 0 to rounding level of the largest coefficient). The check used to allow
+// 10⁻¹⁵ of the largest coefficient everywhere, which hid tiny high-order coefficients
+// that were wrong in every digit (11b); the decimal pass now agrees to about 10⁻¹⁴.
 function agrees(exact, approx, all) {
-  const scale = Math.max(1e-300, ...all.map(Math.abs));
-  return Math.abs(exact - approx) <= 1e-9 * Math.max(Math.abs(approx), 1e-6 * scale);
+  if (exact === 0) return Math.abs(approx) <= 1e-12 * Math.max(1e-300, ...all.map(Math.abs));
+  return Math.abs(exact - approx) <= 1e-9 * Math.abs(exact);
 }
 
 export function evalTaylor(coeffs, x0, x) {

@@ -287,13 +287,14 @@ export function createSolvePanel({ root, store, getAnalysis, onShowOnGraph }) {
     if (r.status === 'nonlinear') {
       results.append(...r.solutions.map((q) => h('div', { class: 'result-card' },
         h('div', { class: 'result-main' }, r.unknowns.map((n, i) => `${n} = ${fmt(q.values[i])}`).join(',  ')),
-        h('div', { class: 'result-detail' }, `residual ${small(q.residual)} · ${q.iterations} iteration${q.iterations === 1 ? '' : 's'}`))));
+        h('div', { class: 'result-detail' }, `${q.repeated ? 'repeated (the equations touch here) · ' : ''}residual ${small(q.residual)} · ${q.iterations} iteration${q.iterations === 1 ? '' : 's'}`))));
       const [lo, hi] = r.box;
       const where = r.unknowns.length === 1 ? `${fmt(lo)} ≤ ${r.unknowns[0]} ≤ ${fmt(hi)}` : `${fmt(lo)} … ${fmt(hi)} for each unknown`;
       let text = r.solutions.length
         ? `${r.solutions.length} solution${r.solutions.length === 1 ? '' : 's'} found, searching from ${r.starts} starting points in ${where}.`
         : `No solutions found, searching from starting points in ${where}. There may be none.`;
       if (r.widened && r.solutions.length) text += ' None were found from −10 … 10, so the search was widened.';
+      if (r.solutions.some((q) => q.repeated)) text += ' A repeated solution, where the equations touch rather than cross, is listed once; it can only be found to about half the usual number of digits.';
       text += ' These equations aren’t linear, so this is a numerical search (damped Newton): it can miss solutions, especially ones far away or very close together.';
       if (!r.complete) text += ' The search stopped early to keep the page responsive.';
       setText(note, text + renamedNote(r));

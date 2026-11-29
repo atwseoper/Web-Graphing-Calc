@@ -86,6 +86,39 @@ test('Taylor coefficients of familiar functions', () => {
   close(evalTaylor(c10.coeffs, 0, 0.1), Math.exp(Math.sin(0.1)), 1e-12);
 });
 
+test('Taylor coefficients of powers stay accurate to degree 30 (11b)', () => {
+  const fact = (k) => (k < 2 ? 1 : k * fact(k - 1));
+  const rel = (got, want) => Math.max(...want.map((w, k) => Math.abs(got[k] - w) / Math.abs(w)));
+  // cos(x)^2 = (1 + cos 2x)/2 about 0.7 (c₂₅ was −1.5e−19, should be −1.07e−18).
+  const cos2 = taylorOf(['y = cos(x)^2'], 0.7, 30).coeffs;
+  const want = cos2.map((_, k) => (k === 0 ? (1 + Math.cos(1.4)) / 2 : (Math.cos(1.4 + (k * Math.PI) / 2) * 2 ** k) / fact(k) / 2));
+  assert.ok(rel(cos2, want) < 1e-12, String(rel(cos2, want)));
+  // Non-whole and negative powers of a series with fast-falling coefficients.
+  for (const p of [0.5, -1, -2, 1 / 3, -0.5, 2.5]) {
+    const c = taylorOf([`y = (e^x)^(${p})`], 0.7, 30).coeffs;
+    const w = c.map((_, k) => (Math.exp(p * 0.7) * p ** k) / fact(k));
+    assert.ok(rel(c, w) < 1e-9, `p = ${p}: ${rel(c, w)}`);
+  }
+  const sq = taylorOf(['y = sqrt(e^(2x))'], 0.3, 30).coeffs;
+  assert.ok(rel(sq, sq.map((_, k) => Math.exp(0.3) / fact(k))) < 1e-12);
+  // Polynomials inside powers, and a negative base with a cube root.
+  for (const p of [0.5, -3.5, 2.5, -2]) {
+    const c = taylorOf([`y = (1 + x)^(${p})`], 0.7, 30).coeffs;
+    let w = 1.7 ** p;
+    const ws = c.map((_, k) => { const v = w; w *= (p - k) / (k + 1) / 1.7; return v; });
+    assert.ok(rel(c, ws) < 1e-12, `(1 + x)^${p}`);
+  }
+  const cube = taylorOf(['y = cbrt(x - 1.7)'], 0.7, 20).coeffs;
+  assert.ok(Math.abs(cube[0] + 1) < 1e-15 && Math.abs(cube[1] - 1 / 3) < 1e-15 && Math.abs(cube[2] - 1 / 9) < 1e-15);
+  // About 0 the exact fractions are kept, and the decimals now agree with them closely.
+  const ex = exactOf(['y = cos(x)^2'], '0', 30);
+  assert.ok(ex.exact);
+  ex.exact.forEach((r, k) => {
+    const e = r.toNumber();
+    assert.ok(e === 0 ? ex.coeffs[k] === 0 : Math.abs(ex.coeffs[k] - e) <= 1e-13 * Math.abs(e), `k = ${k}`);
+  });
+});
+
 test('no Taylor polynomial without exact derivatives, or where f is undefined', () => {
   assert.deepEqual(taylorOf(['y = gamma(x)'], 1, 3), { ok: false, reason: 'numeric', name: 'gamma' });
   assert.deepEqual(taylorOf(['y = nCr(x, 2)'], 3, 2), { ok: false, reason: 'numeric', name: 'nCr' });

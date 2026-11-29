@@ -2,7 +2,11 @@
 //
 // Each start runs damped Newton (Levenberg–Marquardt: (JᵀJ + μ·diag) δ = −Jᵀf, with μ
 // adjusted so every accepted step reduces |f|), then a few plain Newton steps to
-// polish. Many starts spread over a box find several solutions; duplicates are merged.
+// polish. Many starts spread over a box find several solutions; duplicates are merged,
+// first greedily (10⁻⁶) and then in a final pass with a radius from the Jacobian's
+// conditioning at each solution (mergeSolutions, 11b): where the equations touch (the
+// Jacobian is singular) a solution is only found to about √tol, so copies of it can lie
+// far further apart than 10⁻⁶; such a solution is reported once, marked `repeated`.
 // Like any numerical method this can miss solutions, and the caller says so.
 
 const EPS = 2.220446049250313e-16;
@@ -112,8 +116,89 @@ export function newtonFrom(F, x0, { J = null, maxIter = 80, tol = 1e-10 } = {}) 
   // equations with large terms, like e^x = 5000, aren't held to an absolute 1e-10).
   const Jx = jac(x, f);
   const scale = Math.max(1, maxAbs(x)) * Math.max(1, ...Jx.map(maxAbs));
-  if (!(residual <= Math.max(tol, 1e-12 * scale))) return null;
-  return { x, residual, iterations: it };
+  const tolF = Math.max(tol, 1e-12 * scale);
+  if (!(residual <= tolF)) return null;
+  return { x, residual, iterations: it, J: Jx, tolF };
+}
+
+// Singular values of a small matrix, from the eigenvalues of AᵀA (cyclic Jacobi).
+export function singularValues(A) {
+  const n = A[0].length;
+  const M = Array.from({ length: n }, (_, a) => Array.from({ length: n }, (_, b) => A.reduce((s, row) => s + row[a] * row[b], 0)));
+  for (let sweep = 0; sweep < 50; sweep++) {
+    let off = 0;
+    for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) off += M[p][q] * M[p][q];
+    if (off < 1e-30 * M.reduce((s, row, i) => s + row[i] * row[i], 1e-300)) break;
+    for (let p = 0; p < n; p++) {
+      for (let q = p + 1; q < n; q++) {
+        if (M[p][q] === 0) continue;
+        const theta = (M[q][q] - M[p][p]) / (2 * M[p][q]);
+        const t = Math.sign(theta || 1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
+        const c = 1 / Math.sqrt(t * t + 1);
+        const sn = t * c;
+        for (let k = 0; k < n; k++) {
+          const mkp = M[k][p];
+          const mkq = M[k][q];
+          M[k][p] = c * mkp - sn * mkq;
+          M[k][q] = sn * mkp + c * mkq;
+        }
+        for (let k = 0; k < n; k++) {
+          const mpk = M[p][k];
+          const mqk = M[q][k];
+          M[p][k] = c * mpk - sn * mqk;
+          M[q][k] = sn * mpk + c * mqk;
+        }
+      }
+    }
+  }
+  return M.map((row, i) => Math.sqrt(Math.max(0, row[i]))).sort((a, b) => b - a);
+}
+
+// The final merge. Each solution gets a radius it is known to within: tolF/σmin for a
+// well-conditioned one, and about √(tolF/σmax) where the Jacobian is singular (σmin
+// ≤ 10⁻⁶·σmax: a double solution, where F only grows quadratically). Two solutions
+// merge when they are within the larger radius of each other and F is still tiny half
+// way between them, so distinct solutions that are merely close stay apart.
+const SINGULAR = 1e-6;
+export function mergeSolutions(F, found) {
+  const info = found.map((s) => {
+    const sv = singularValues(s.J);
+    const smax = sv[0];
+    const smin = sv[sv.length - 1];
+    const size = Math.max(1, maxAbs(s.x));
+    const singular = !(smin > SINGULAR * smax);
+    const radius = singular
+      ? 100 * Math.sqrt(s.tolF / Math.max(smax, 1e-300)) * size
+      : Math.max(1e-6 * size, (100 * s.tolF) / smin);
+    return { singular, radius };
+  });
+  const out = [];
+  const taken = new Uint8Array(found.length);
+  for (let i = 0; i < found.length; i++) {
+    if (taken[i]) continue;
+    taken[i] = 1;
+    let best = found[i];
+    let repeated = info[i].singular;
+    for (let j = i + 1; j < found.length; j++) {
+      if (taken[j]) continue;
+      const a = found[i].x;
+      const b = found[j].x;
+      const d = Math.sqrt(a.reduce((acc, v, k) => acc + (v - b[k]) ** 2, 0));
+      if (d > Math.max(info[i].radius, info[j].radius)) continue;
+      let fm;
+      try {
+        fm = F(a.map((v, k) => (v + b[k]) / 2));
+      } catch {
+        continue;
+      }
+      if (!fm.every(Number.isFinite) || maxAbs(fm) > 100 * Math.max(found[i].tolF, found[j].tolF)) continue;
+      taken[j] = 1;
+      repeated = repeated || info[j].singular;
+      if (found[j].residual < best.residual) best = found[j];
+    }
+    out.push({ ...best, repeated });
+  }
+  return out;
 }
 
 // Halton points in [0, 1)^n.
@@ -176,6 +261,9 @@ export function solveNonlinear(F, n, { J = null, box = [-10, 10], count = 240, m
     found.push(r);
     if (found.length >= maxSolutions) break;
   }
+  const merged = mergeSolutions(F, found).map(({ J: _J, tolF: _t, ...rest }) => rest);
+  found.length = 0;
+  found.push(...merged);
   // Tidy -0 and values a rounding error away from a round number.
   for (const s of found) {
     s.x = s.x.map((v) => {

@@ -10,7 +10,7 @@ import { parseExpression } from '../expr/parser.js';
 import { referencedNames } from '../expr/compile.js';
 import { toText } from '../expr/print.js';
 import {
-  substitute, num, neg, add, sub, mul, div, pow,
+  substitute, num, sym, neg, add, sub, mul, div, pow,
 } from '../expr/derive.js';
 
 export const MAX_PARAMS = 10;
@@ -200,4 +200,20 @@ export function equationText(model, values) {
   const map = {};
   model.params.forEach((p, k) => { map[p] = num(Number.isFinite(values[k]) ? Number(values[k].toPrecision(12)) : values[k]); });
   return `y = ${toText(rebuild(substitute(model.ast, map)))}`;
+}
+
+// "y = 9 + 6(x − 2004) + (x − 2004)^2": a polynomial fit written about x = c, used when
+// the powers-of-x form would lose digits (11b, D68). values[k] is the coefficient of
+// (x − c)^k; like equationText, values are rounded to 12 significant figures.
+export function centredEquationText(c, values) {
+  const x = sym('x');
+  const s = c === 0 ? x : sub(x, num(c));
+  let e = null;
+  values.forEach((v, k) => {
+    const r = Number.isFinite(v) ? Number(v.toPrecision(12)) : v;
+    if (r === 0) return;
+    const term = k === 0 ? num(r) : mul(num(r), k === 1 ? s : pow(s, num(k)));
+    e = e ? add(e, term) : term;
+  });
+  return `y = ${toText(e || num(0))}`;
 }

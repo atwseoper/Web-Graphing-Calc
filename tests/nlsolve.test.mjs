@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newtonFrom, solveNonlinear, startPoints } from '../src/js/numerics/nlsolve.js';
+import { newtonFrom, solveNonlinear, startPoints, singularValues } from '../src/js/numerics/nlsolve.js';
 import { solveSystem } from '../src/js/expr/solve.js';
 import { analyse } from '../src/js/expr/model.js';
 
@@ -25,6 +25,40 @@ test('finds every solution and merges duplicates', () => {
   const r = solveNonlinear(F, 3);
   assert.equal(r.solutions.length, 6);
   for (const s of r.solutions) assert.deepEqual([...s.x].sort(), [1, 2, 3]);
+});
+
+test('a double solution is listed once, marked repeated; close distinct ones stay apart (11b)', () => {
+  // x·y = 1 with x + y = 2 touch at (1, 1): it was listed twice.
+  const touch = solveNonlinear(([x, y]) => [x * y - 1, x + y - 2], 2);
+  assert.equal(touch.solutions.length, 1);
+  assert.equal(touch.solutions[0].repeated, true);
+  assert.ok(touch.solutions[0].x.every((v) => Math.abs(v - 1) < 1e-6));
+  const tangent = solveNonlinear(([x, y]) => [x * x + y * y - 1, y - 1], 2);
+  assert.equal(tangent.solutions.length, 1);
+  assert.equal(tangent.solutions[0].repeated, true);
+  // Two solutions only 0.02 apart are separate and not repeated.
+  const close2 = solveNonlinear(([x, y]) => [x * x - 1e-4, y - x], 2);
+  assert.deepEqual(close2.solutions.map((s) => s.x.map((v) => Math.round(v * 1e6) / 1e6)), [[-0.01, -0.01], [0.01, 0.01]]);
+  assert.ok(close2.solutions.every((s) => !s.repeated));
+  // Crossing solutions are not repeated.
+  const cross = solveNonlinear(([x, y]) => [x * x + y * y - 4, y - x * x + 1], 2);
+  assert.equal(cross.solutions.length, 2);
+  assert.ok(cross.solutions.every((s) => !s.repeated));
+  // Through the Solve tab.
+  const r = solveSystem(analyse([]), ['x y = 1', 'x + y = 2']);
+  assert.equal(r.solutions.length, 1);
+  assert.equal(r.solutions[0].repeated, true);
+  assert.equal(r.graph.length, 3, 'two curves and one point');
+});
+
+test('singular values of small matrices', () => {
+  const sv = singularValues([[3, 0], [0, -4]]);
+  assert.ok(close(sv[0], 4, 1e-14) && close(sv[1], 3, 1e-14));
+  const sing = singularValues([[1, 1], [1, 1]]);
+  assert.ok(close(sing[0], 2, 1e-14) && sing[1] < 1e-7);
+  // Product of singular values = |det| (= 3 here).
+  const s3 = singularValues([[1, 2, 3], [4, 5, 6], [7, 8, 10]]);
+  assert.ok(close(s3[0] * s3[1] * s3[2], 3, 1e-12));
 });
 
 test('start points cover the box', () => {

@@ -10,7 +10,7 @@
 //   probability of a χ² at least this large, 95% intervals with the normal quantile.
 // meanVar(x) = g(x)ᵀ·Cov·g(x), g = ∂f/∂p: the variance of the fitted value (delta method;
 // exact for linear models), for confidence and prediction bands.
-import { buildModel, equationText } from './models.js';
+import { buildModel, equationText, centredEquationText } from './models.js';
 import { fitNonlinear, primaryStart } from './nonlinear.js';
 import { leastSquares } from '../numerics/qr.js';
 import { tQuantile, normalQuantile, chi2Sf } from '../numerics/stats.js';
@@ -145,7 +145,39 @@ export function runFit(analysis, set, fit, options = {}) {
   } catch {
     result.equation = null;
   }
+  // Polynomials far from x = 0: the equation in powers of x, with the 12 figures that
+  // are printed, can lose everything to cancellation (a degree-6 fit to 2000–2008 was off
+  // by 9 million). The printed coefficients are tried at the data, evaluated as the
+  // graph will; if they miss the fit by more than CENTRED_TOL of its size there, the
+  // equation is written about a round x near the middle instead (11b, D68).
+  if (solved.centred && result.equation) {
+    const printed = values.map((v) => Number(v.toPrecision(12)));
+    let scale = 0;
+    let miss = 0;
+    for (let i = 0; i < n; i++) {
+      scale = Math.max(scale, Math.abs(yhat[i]));
+      const v = model.f([x[i], ...printed]);
+      miss = Number.isFinite(v) ? Math.max(miss, Math.abs(v - yhat[i])) : Infinity;
+    }
+    if (miss > CENTRED_TOL * scale) {
+      const { c, values: cv, covUnscaled: cc } = solved.centred;
+      result.centred = { c, values: cv, se: cc.map((row, k) => Math.sqrt(row[k] * factor)) };
+      result.equation = centredEquationText(c, cv);
+      const cText = String(c).replace('-', '−');
+      notes.push(`The equation is written about x = ${cText}, in powers of (x ${c < 0 ? '+' : '−'} ${cText.replace('−', '')}), because in powers of x it would lose accuracy at these x values. The parameters ${model.params.length > 2 ? 'a₀, a₁, …' : model.params.join(' and ')} are still the coefficients of powers of x.`);
+    }
+  }
   return result;
+}
+
+export const CENTRED_TOL = 1e-10;
+
+// A round number near c for writing a polynomial about: c rounded to the power of ten
+// below the half-width h (2004 for 2000–2008, 2010 for 1990–2020).
+export function roundCentre(c, h) {
+  if (!(h > 0) || !Number.isFinite(c)) return c;
+  const unit = 10 ** Math.floor(Math.log10(h));
+  return Math.round(c / unit) * unit + 0;
 }
 
 // ---- rounding noise ----------------------------------------------------------------------
@@ -319,6 +351,30 @@ function solvePolynomial(x, y, sig, deg) {
     for (let a = 0; a < p; a++) for (let b2 = 0; b2 < p; b2++) s += ri[a] * r.cov[a][b2] * rj[b2];
     return s;
   }));
+  // The same polynomial written about a round centre c0 (equations far from x = 0):
+  // coefficients of s^j, s = x − c0, so t = (s + d)/h with d = c0 − c.
+  let centred = null;
+  const c0 = roundCentre(c, hw);
+  if (c0 !== 0) {
+    const d = c0 - c;
+    const S = Array.from({ length: p }, () => new Array(p).fill(0));
+    for (let k = 0; k < p; k++) {
+      let binom = 1;
+      for (let j = 0; j <= k; j++) {
+        S[j][k] = (binom * d ** (k - j)) / hw ** k;
+        binom = (binom * (k - j)) / (j + 1);
+      }
+    }
+    centred = {
+      c: c0,
+      values: S.map((row) => row.reduce((acc, v, k) => acc + v * r.x[k], 0)),
+      covUnscaled: S.map((ri) => S.map((rj) => {
+        let acc = 0;
+        for (let a = 0; a < p; a++) for (let b2 = 0; b2 < p; b2++) acc += ri[a] * r.cov[a][b2] * rj[b2];
+        return acc;
+      })),
+    };
+  }
   // Evaluate in the centred form (Horner) for accuracy.
   const f = (t0) => {
     const t = (t0 - c) / hw;
@@ -338,7 +394,7 @@ function solvePolynomial(x, y, sig, deg) {
   };
   return {
     method: 'Linear least squares (QR)', values, covUnscaled, rss: r.rss,
-    yhat: x.map(f), f, gradVar, noise,
+    yhat: x.map(f), f, gradVar, noise, centred,
   };
 }
 

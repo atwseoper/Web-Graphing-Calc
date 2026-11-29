@@ -152,6 +152,51 @@ test('runFit: polynomials of years stay accurate (centring)', () => {
   assert.ok(r.rss < 1e-18);
 });
 
+test('runFit: equations far from x = 0 are written centred when they would lose digits (11b)', () => {
+  // The equation as "Add to graph" sends it, drawn as a Graph row.
+  const sentMiss = (r, xs) => {
+    const row = analyse([{ text: r.equation }]).rows[0];
+    let miss = 0;
+    let scale = 0;
+    const lo = Math.min(...xs);
+    const hi = Math.max(...xs);
+    for (let k = 0; k <= 200; k++) {
+      const x = lo + ((hi - lo) * k) / 200;
+      miss = Math.max(miss, Math.abs(row.f(x) - r.f(x)));
+      scale = Math.max(scale, Math.abs(r.f(x)));
+    }
+    return miss / scale;
+  };
+  const poly = (xs, ys, degree) => runFit(A0, setOf(xs, ys), newFit(1, '#000', 'poly', { degree }));
+  const y8 = Array.from({ length: 9 }, (_, i) => 2000 + i);
+  const d6 = poly(y8, y8.map((x) => 10 * Math.sin(x / 3) + 0.01 * (x - 2004) ** 3), 6);
+  assert.match(d6.equation, /^y = [\d.]+ - [\d.]+\(x - 2004\) - [\d.]+\(x - 2004\)\^2 /);
+  assert.ok(sentMiss(d6, y8) < 1e-9, String(sentMiss(d6, y8)));
+  assert.ok(d6.notes.some((n) => /written about x = 2004/.test(n)));
+  assert.equal(d6.centred.c, 2004);
+  assert.equal(d6.centred.se.length, 7);
+  // In powers of x the same 12 figures would be millions out (the review's case).
+  const powers = equationText(d6.model, d6.values);
+  const prow = analyse([{ text: powers }]).rows[0];
+  assert.ok(Math.abs(prow.f(2004) - d6.f(2004)) > 1);
+  const y30 = Array.from({ length: 31 }, (_, i) => 1990 + i);
+  const d4 = poly(y30, y30.map((x) => 100 + 3 * Math.cos(x / 5)), 4);
+  assert.match(d4.equation, /\(x - 2010\)\^4$/);
+  assert.ok(sentMiss(d4, y30) < 1e-9);
+  const d3 = poly(y8, y8.map((x) => Math.sqrt(x - 1990)), 3);
+  assert.match(d3.equation, /\(x - 2004\)/);
+  assert.ok(sentMiss(d3, y8) < 1e-9);
+  const neg = poly([-1010, -1008, -1006, -1004, -1002], [1.1, 3.9, 9.2, 15.8, 25.1], 3);
+  assert.match(neg.equation, /\(x \+ 1006\)/);
+  assert.ok(sentMiss(neg, [-1010, -1002]) < 1e-9);
+  // Nothing changes where powers of x keep their digits.
+  const exact = poly([2000, 2001, 2002, 2003], [1, 4, 9, 16], 2);
+  assert.equal(exact.equation, 'y = 3996001 - 3998x + x^2');
+  assert.equal(exact.centred, undefined);
+  const near0 = poly([1, 2, 3, 4, 5], [1.1, 3.9, 9.2, 15.8, 25.1], 2);
+  assert.doesNotMatch(near0.equation, /\(x/);
+});
+
 test('runFit: custom linear model, weighting, undefined points, errors', () => {
   const xs = [0, 1, 2, 3, 4, 5, 6, 7];
   const ys = xs.map((x) => 2 + 3 * Math.sin(x) - Math.cos(x));

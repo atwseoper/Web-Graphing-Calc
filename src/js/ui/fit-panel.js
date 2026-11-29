@@ -6,7 +6,7 @@ import { ICONS } from './icons.js';
 import { copyText, flashLabel } from './export.js';
 import { formatNumber } from '../expr/format.js';
 import { formatCell } from '../data/number.js';
-import { PRESETS, paramLabel, modelSource, equationText } from '../fit/models.js';
+import { PRESETS, paramLabel, modelSource, equationText, centredEquationText } from '../fit/models.js';
 import { newFit, nextColor, usedColors } from '../state/defaults.js';
 
 // Models offered in the picker, in order.
@@ -320,6 +320,10 @@ export function createFitPanel({ store, getAnalysis, fitCache, onSendToGraph }) 
 // ("Add to graph" uses the full-precision equation.)
 export function displayEquation(r) {
   try {
+    if (r.centred) {
+      const { c, values, se } = r.centred;
+      return centredEquationText(c, values.map((v, k) => Number(v.toPrecision(estimateDigits(v, se[k])))));
+    }
     const rounded = r.values.map((v, k) => Number(v.toPrecision(estimateDigits(v, r.se[k]))));
     return equationText(r.model, rounded);
   } catch {
