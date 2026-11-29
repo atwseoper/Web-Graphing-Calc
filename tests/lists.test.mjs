@@ -425,3 +425,47 @@ test('custom fits that use columns are refitted when the data changes', async ()
   cache.result(set, plainFit, an, { sets: [set] });
   assert.equal(runs, 3);
 });
+
+// ---- definitions used from other tabs (help "Where things work") -------------------------
+
+test('Calc and Solve see data sets added after the analysis was made', async () => {
+  const { solveEquation } = await import('../src/js/expr/solve.js');
+  let data = { sets: [] };
+  const a = analyse(rowsOf('y = x'), {}, () => data);
+  assert.match(a.evaluate('D.x', undefined, { allowList: true }).error.message, /no data sets yet/);
+  data = { sets: [{ id: 1, points: [{ x: 1, y: 2 }, { x: 3, y: 4 }] }] };
+  assert.deepEqual(a.evaluate('D_1.x', undefined, { allowList: true }).list, [1, 3]);
+  assert.deepEqual(a.evaluate('D.y', undefined, { allowList: true }).list, [2, 4]);
+  assert.equal(a.evaluate('mean(D_1.y)').value, 3);
+  assert.equal(solveEquation(a, 'x = D_1.y[2]').roots[0].x, 4);
+});
+
+test('Calc errors say where things are defined', () => {
+  const a = run(['q = 2']);
+  const calc = (t) => a.evaluate(t, { Ans: 1 }, { allowList: true, calc: true }).error.message;
+  assert.match(calc('a + 1'), /'a' is not defined – define it in the Graph tab first, e.g. a = 3/);
+  assert.match(calc('u(5)'), /define it in the Graph tab first.*u\(x\) = … for a function/);
+  assert.match(calc('a = 3'), /Calc works out values, so it can't define a. Add the row a = 3 in the Graph tab/);
+  assert.match(calc('f(x) = x^2'), /can't define the function f/);
+  assert.match(calc('x + 1'), /x has no value in Calc. Define a function such as f\(x\)/);
+  assert.match(calc('L[2]'), /'L' isn't defined – make it a list in the Graph tab first, e.g. L = \[1, 2, 3\]/);
+  assert.match(calc('mean(M)'), /'M' isn't defined – make it a list/);
+  assert.match(calc('D_1.x'), /Data tab/);
+  // Other boxes keep the short messages.
+  assert.equal(a.evaluate('a + 1').error.message, "'a' is not defined");
+  assert.equal(a.evaluate('q + 1', undefined, { calc: true }).value, 3);
+});
+
+test('Solve reports lists that are not defined instead of asking for them', async () => {
+  const { solveEquation, solvePolynomial, solveSystem } = await import('../src/js/expr/solve.js');
+  const a = run(['q = 2']);
+  assert.match(solveEquation(a, 'x = L[2]').error.message, /'L' isn't defined – make it a list/);
+  assert.match(solveEquation(a, 'x^2 = mean(L)').error.message, /'L' isn't defined/);
+  assert.match(solvePolynomial(a, 'x^2 - sum(L)').error.message, /'L' isn't defined/);
+  const sys = solveSystem(a, ['x + y = 2', 'x - y = L[1]']);
+  assert.equal(sys.index, 1);
+  assert.match(sys.error.message, /'L' isn't defined/);
+  // Defined lists work as numbers.
+  const b = run(['L = [3, 5]']);
+  assert.equal(solveEquation(b, 'x = L[2]').roots[0].x, 5);
+});

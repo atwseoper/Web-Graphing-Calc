@@ -30,6 +30,7 @@
 //   constant(node) -> number                    the value of an expression that doesn't
 //                                               vary (may throw ExprError)
 //   column(set, col, node) -> number[]          a data set's column (Phase 9a-2)
+//   defined(name) -> boolean                    whether a name has a definition
 //   warn(message)                               a warning for the row being expanded
 // }
 import { ExprError } from './errors.js';
@@ -262,6 +263,16 @@ function aggregate(name, items, node, c) {
   }
 }
 
+// A name used as a list that isn't defined at all: say where lists are made.
+export function undefinedListMessage(name) {
+  return `'${name}' isn't defined – make it a list in the Graph tab first, e.g. ${name} = [1, 2, 3]`;
+}
+
+function checkDefinedList(node, c) {
+  if (node.type !== 'sym' || c.locals.has(node.name) || c.values.has(node.name)) return;
+  if (c.env.defined && !c.env.defined(node.name)) throw new ExprError(undefinedListMessage(node.name), node.start, node.end);
+}
+
 function indexMessage(target) {
   if (target.type === 'sym') {
     return PLOT_LOCALS.includes(target.name)
@@ -289,6 +300,7 @@ function pick(items, pos, at, c) {
 }
 
 function exIndex(node, c) {
+  checkDefinedList(node.target, c);
   const target = ex(node.target, c);
   if (!target.l) throw new ExprError(indexMessage(node.target), node.target.start, node.target.end);
   const items = target.l;
@@ -381,6 +393,7 @@ function ex(node, c) {
         if (!single) {
           throw new ExprError(`${node.name} takes one list, e.g. ${node.name}([1, 2, 3])`, node.nameStart ?? node.start, node.nameEnd ?? node.end);
         }
+        checkDefinedList(node.args[0], c);
         const v = ex(node.args[0], c);
         return S(aggregate(node.name, v.l || [v.s], node, c));
       }

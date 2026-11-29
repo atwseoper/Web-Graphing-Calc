@@ -45,9 +45,11 @@ import { tokenize } from './tokenizer.js';
 import { compile, referencedNames } from './compile.js';
 import { derive } from './derive.js';
 import { toText } from './print.js';
-import { isConstantName, isFunctionName } from './builtins.js';
+import { isConstantName, isFunctionName, LIST_FUNCTIONS } from './builtins.js';
 import { DISCRETE_FUNCTIONS } from '../numerics/distributions.js';
-import { expand, expandParts, MAX_CURVES } from './lists.js';
+import {
+  expand, expandParts, MAX_CURVES, undefinedListMessage,
+} from './lists.js';
 import { expressionColumn } from '../data/summary.js';
 
 export const PLOT_VARS = new Set(['x', 'y', 'r', 'θ', 't']);
@@ -150,7 +152,9 @@ export function explainUnknown(error, text) {
   return error;
 }
 
-// data: the Data tab's { sets } (Phase 9a-2), for columns such as D_1.x.
+// data: the Data tab's { sets } (Phase 9a-2), for columns such as D_1.x – or a function
+// giving the current data, so the Calc and Solve tabs see data sets added since the
+// analysis was made.
 export function analyse(rows, settings = {}, data = null) {
   const angle = settings.angle === 'deg' ? 'deg' : 'rad';
   const base = settings.listIndex === '0' ? 0 : 1; // list positions count from 1 or 0 (D61)
@@ -482,6 +486,7 @@ export function analyse(rows, settings = {}, data = null) {
     column(set, col, node) {
       return dataColumn(set, col, node);
     },
+    defined: (n) => defs.has(n) || isConstantName(n) || n === 'Ans',
     warn(message) {
       if (warnTo === null) return;
       if (!warningsByRow.has(warnTo)) warningsByRow.set(warnTo, new Set());
@@ -490,7 +495,8 @@ export function analyse(rows, settings = {}, data = null) {
   };
   // D_1.x: data set 1's x column; D.x when there is only one data set (D61).
   function dataColumn(name, col, node) {
-    const sets = (data && data.sets) || [];
+    const current = typeof data === 'function' ? data() : data;
+    const sets = (current && current.sets) || [];
     const ref = (s) => `D_${s.id}.${col}`;
     let set;
     if (name === 'D') {
@@ -1008,8 +1014,14 @@ export function analyse(rows, settings = {}, data = null) {
   // Evaluate a constant expression using the user's definitions.
   // extraVars, e.g. { Ans: 3 }, are extra named values.
   // With { allowList: true } a list gives { list: [numbers], warning? } (the Calc tab);
-  // elsewhere a list is an error, since a single number is needed.
-  function evaluate(text, extraVars, { allowList = false } = {}) {
+  // elsewhere a list is an error, since a single number is needed. With { calc: true },
+  // errors say where things are defined (the Graph tab), since Calc only works out values.
+  function evaluate(text, extraVars, { allowList = false, calc = false } = {}) {
+    const r = evaluateIn(text, extraVars, allowList);
+    return calc && r.error ? { error: calcHint(r.error, text) } : r;
+  }
+
+  function evaluateIn(text, extraVars, allowList) {
     const warnings = new Set();
     const savedWarn = listEnv.warn;
     listEnv.warn = (m) => warnings.add(m);
@@ -1050,6 +1062,42 @@ export function analyse(rows, settings = {}, data = null) {
       if (!defs.has(n) && !out.includes(n)) out.push(n);
     }
     return out;
+  }
+
+  // Calc tab errors that point to where things are defined.
+  function calcHint(error, text) {
+    const m = /^\s*([A-Za-zα-ωΑ-Ω](?:_[\p{L}\d]+)?)\s*(\([^)]*\))?\s*=/u.exec(text);
+    if (m && /'=' isn't allowed here/.test(error.message)) {
+      const what = m[2] ? `the function ${m[1]}` : m[1];
+      return { ...error, message: `Calc works out values, so it can't define ${what}. Add the row ${text.trim()} in the Graph tab, then use ${m[1]} here` };
+    }
+    if (/^(x|y) has no value here$/.test(error.message)) {
+      const v = error.message[0];
+      return { ...error, message: `${v} has no value in Calc. Define a function such as f(${v}) = … in the Graph tab, then work out f(2) here` };
+    }
+    if (error.missing && error.missing.length && / is not defined/.test(error.message)) {
+      const n = error.missing[0];
+      return { ...error, message: `${error.message} – define it in the Graph tab first, e.g. ${n} = 3, or ${n}(x) = … for a function` };
+    }
+    return error;
+  }
+
+  // For the Solve tab: a name used as a list (L[2], mean(L)) that isn't defined. It
+  // can't be an unknown, so it's reported instead of being asked for. Null if none.
+  function listUseError(node) {
+    let found = null;
+    const bare = (n) => n && n.type === 'sym' && !defs.has(n.name) && !isConstantName(n.name);
+    (function walk(n) {
+      if (found || !n || typeof n !== 'object') return;
+      if (Array.isArray(n)) {
+        n.forEach(walk);
+        return;
+      }
+      if (n.type === 'index' && bare(n.target)) found = n.target;
+      else if (n.type === 'call' && n.args.length === 1 && bare(n.args[0]) && LIST_FUNCTIONS.has(n.name)) found = n.args[0];
+      for (const [k, v] of Object.entries(n)) if (k !== 'type' && v && typeof v === 'object') walk(v);
+    }(node));
+    return found ? { message: undefinedListMessage(found.name), start: found.start, end: found.end } : null;
   }
 
   // Compile an AST with the given names as frame slots and extra fixed values.
@@ -1124,7 +1172,7 @@ export function analyse(rows, settings = {}, data = null) {
   }
 
   return {
-    rows: results, angle, evaluate, unknownsOf, compileIn, derivativeAst, dependencyKey, dependencies,
+    rows: results, angle, evaluate, unknownsOf, listUseError, compileIn, derivativeAst, dependencyKey, dependencies,
     isDefined: (name) => defs.has(name),
     functionDef: deriveEnv.func,
     // The body of a variable definition (a = …), or undefined (exact Taylor
