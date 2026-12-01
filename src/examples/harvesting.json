@@ -1,0 +1,186 @@
+{
+ "app": "web-graphing-calc",
+ "version": 1,
+ "nextId": 7,
+ "rows": [
+  {
+   "id": 1,
+   "kind": "note",
+   "text": "A fish stock of y thousand, x years from now, grows logistically by 0.5y(1 − y/10) a year, and h thousand are caught each year. The slope at each point is the rate of change; the curves start at the dots.",
+   "folder": 0
+  },
+  {
+   "id": 2,
+   "text": "y' = 0.5y(1 - y/10) - h",
+   "color": "#2f6fed",
+   "hidden": false,
+   "domainMin": "",
+   "domainMax": "",
+   "showTable": false,
+   "tableStart": "",
+   "tableStep": "",
+   "sliderMin": "",
+   "sliderMax": "",
+   "sliderStep": "",
+   "showAnalysis": false,
+   "showDeriv": false,
+   "atX": "",
+   "intFrom": "",
+   "intTo": "",
+   "riemann": "",
+   "riemannN": "",
+   "taylor": false,
+   "taylorN": "",
+   "taylorAt": "",
+   "secant": false,
+   "secantH": "",
+   "odePoints": [
+    [
+     0,
+     1
+    ],
+    [
+     0,
+     3
+    ],
+    [
+     0,
+     6
+    ],
+    [
+     0,
+     11
+    ]
+   ],
+   "sequence": false,
+   "cobweb": false,
+   "cobwebN": ""
+  },
+  {
+   "id": 3,
+   "text": "h = 0.8",
+   "color": "#e8590c",
+   "hidden": false,
+   "domainMin": "",
+   "domainMax": "",
+   "showTable": false,
+   "tableStart": "",
+   "tableStep": "",
+   "sliderMin": "0",
+   "sliderMax": "2",
+   "sliderStep": "0.05",
+   "showAnalysis": false,
+   "showDeriv": false,
+   "atX": "",
+   "intFrom": "",
+   "intTo": "",
+   "riemann": "",
+   "riemannN": "",
+   "taylor": false,
+   "taylorN": "",
+   "taylorAt": "",
+   "secant": false,
+   "secantH": "",
+   "odePoints": [],
+   "sequence": false,
+   "cobweb": false,
+   "cobwebN": ""
+  },
+  {
+   "id": 4,
+   "kind": "note",
+   "text": "The steady levels are where the slope is 0. Above h = 1.25 there are none, and every curve crashes: overfishing.",
+   "folder": 0
+  },
+  {
+   "id": 5,
+   "text": "y = 5 + sqrt(25 - 20h)",
+   "color": "#0f9d8a",
+   "hidden": false,
+   "domainMin": "",
+   "domainMax": "",
+   "showTable": false,
+   "tableStart": "",
+   "tableStep": "",
+   "sliderMin": "",
+   "sliderMax": "",
+   "sliderStep": "",
+   "showAnalysis": false,
+   "showDeriv": false,
+   "atX": "",
+   "intFrom": "",
+   "intTo": "",
+   "riemann": "",
+   "riemannN": "",
+   "taylor": false,
+   "taylorN": "",
+   "taylorAt": "",
+   "secant": false,
+   "secantH": "",
+   "odePoints": [],
+   "sequence": false,
+   "cobweb": false,
+   "cobwebN": ""
+  },
+  {
+   "id": 6,
+   "text": "y = 5 - sqrt(25 - 20h)",
+   "color": "#c2255c",
+   "hidden": false,
+   "domainMin": "",
+   "domainMax": "",
+   "showTable": false,
+   "tableStart": "",
+   "tableStep": "",
+   "sliderMin": "",
+   "sliderMax": "",
+   "sliderStep": "",
+   "showAnalysis": false,
+   "showDeriv": false,
+   "atX": "",
+   "intFrom": "",
+   "intTo": "",
+   "riemann": "",
+   "riemannN": "",
+   "taylor": false,
+   "taylorN": "",
+   "taylorAt": "",
+   "secant": false,
+   "secantH": "",
+   "odePoints": [],
+   "sequence": false,
+   "cobweb": false,
+   "cobwebN": ""
+  }
+ ],
+ "view": null,
+ "settings": {
+  "angle": "rad",
+  "grid": "cartesian",
+  "xAxis": "linear",
+  "yAxis": "linear",
+  "quartiles": "ti",
+  "listIndex": "1"
+ },
+ "solve": {
+  "mode": "equation",
+  "equation": "",
+  "solveFor": "",
+  "given": {},
+  "from": "",
+  "to": "",
+  "polynomial": "",
+  "system": [
+   "",
+   ""
+  ]
+ },
+ "data": {
+  "nextId": 1,
+  "active": null,
+  "sets": []
+ },
+ "ui": {
+  "tab": "graph"
+ }
+}

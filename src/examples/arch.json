@@ -1,0 +1,215 @@
+{
+ "app": "web-graphing-calc",
+ "version": 1,
+ "nextId": 2,
+ "rows": [
+  {
+   "id": 1,
+   "kind": "note",
+   "text": "Points along the inside of an arch (metres), the kind of data the photo digitiser makes. They are made up for the example. Two fits compare a parabola with a catenary, the shape a hanging chain makes, turned upside down.",
+   "folder": 0
+  }
+ ],
+ "view": null,
+ "settings": {
+  "angle": "rad",
+  "grid": "cartesian",
+  "xAxis": "linear",
+  "yAxis": "linear",
+  "quartiles": "ti",
+  "listIndex": "1"
+ },
+ "solve": {
+  "mode": "equation",
+  "equation": "",
+  "solveFor": "",
+  "given": {},
+  "from": "",
+  "to": "",
+  "polynomial": "",
+  "system": [
+   "",
+   ""
+  ]
+ },
+ "data": {
+  "nextId": 4,
+  "active": 1,
+  "sets": [
+   {
+    "id": 1,
+    "name": "Arch",
+    "color": "#2f6fed",
+    "hidden": false,
+    "decimal": "point",
+    "xName": "x",
+    "yName": "y",
+    "hasSigma": false,
+    "display": "scatter",
+    "histColumn": "x",
+    "binWidth": null,
+    "points": [
+     [
+      -5,
+      3.12,
+      null,
+      0
+     ],
+     [
+      -4.5,
+      3.72,
+      null,
+      0
+     ],
+     [
+      -4,
+      4.3,
+      null,
+      0
+     ],
+     [
+      -3.5,
+      4.77,
+      null,
+      0
+     ],
+     [
+      -3,
+      5.08,
+      null,
+      0
+     ],
+     [
+      -2.5,
+      5.39,
+      null,
+      0
+     ],
+     [
+      -2,
+      5.64,
+      null,
+      0
+     ],
+     [
+      -1.5,
+      5.78,
+      null,
+      0
+     ],
+     [
+      -1,
+      5.92,
+      null,
+      0
+     ],
+     [
+      -0.5,
+      5.96,
+      null,
+      0
+     ],
+     [
+      0,
+      6.01,
+      null,
+      0
+     ],
+     [
+      0.5,
+      6,
+      null,
+      0
+     ],
+     [
+      1,
+      5.9,
+      null,
+      0
+     ],
+     [
+      1.5,
+      5.79,
+      null,
+      0
+     ],
+     [
+      2,
+      5.6,
+      null,
+      0
+     ],
+     [
+      2.5,
+      5.42,
+      null,
+      0
+     ],
+     [
+      3,
+      5.11,
+      null,
+      0
+     ],
+     [
+      3.5,
+      4.72,
+      null,
+      0
+     ],
+     [
+      4,
+      4.31,
+      null,
+      0
+     ],
+     [
+      4.5,
+      3.74,
+      null,
+      0
+     ],
+     [
+      5,
+      3.1,
+      null,
+      0
+     ]
+    ],
+    "fits": [
+     {
+      "id": 2,
+      "model": "poly",
+      "color": "#e8590c",
+      "hidden": false,
+      "degree": 2,
+      "custom": "",
+      "start": {},
+      "weighted": true,
+      "bands": "none",
+      "residuals": false
+     },
+     {
+      "id": 3,
+      "model": "custom",
+      "color": "#0f9d8a",
+      "hidden": false,
+      "degree": 2,
+      "custom": "h - c cosh(x/w)",
+      "start": {
+       "h": "8",
+       "c": "2",
+       "w": "3"
+      },
+      "weighted": true,
+      "bands": "none",
+      "residuals": false
+     }
+    ]
+   }
+  ]
+ },
+ "ui": {
+  "tab": "graph"
+ }
+}

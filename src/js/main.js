@@ -28,6 +28,7 @@ import { setUpOffline } from './ui/offline.js';
 import { createPointDrag } from './ui/point-drag.js';
 import { createSecantPlayer } from './ui/secant-play.js';
 import { createCobwebPlayer } from './ui/cobweb-play.js';
+import { openExample, frameView } from './state/examples.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -138,7 +139,22 @@ new ResizeObserver(([entry]) => {
 }).observe($('graph'));
 graph.onSweepChange(() => exprList.refresh());
 
-createHelp({ backdrop: $('help'), openBtn: $('btn-help'), getTab: () => store.get().ui.tab });
+// Opening a built-in example (Phase 10b, D73): one undoable step, no trust dialog (D47),
+// framed on what it shows.
+function openBuiltInExample(ex) {
+  const r = openExample(store.get(), ex);
+  if (!r.state) return;
+  applyOpened({ ...r.state, view: null }, `Opened the example “${ex.title}”${shiftedNote(r)}`);
+  const vp = graph.viewport();
+  if (ex.frame && vp) graph.useView(frameView(ex.frame, vp.width, vp.height, ex.equal));
+}
+const help = createHelp({
+  backdrop: $('help'), openBtn: $('btn-help'), getTab: () => store.get().ui.tab, onOpenExample: openBuiltInExample,
+});
+// The empty list's hint links to the gallery.
+$('btn-examples-hint').addEventListener('click', () => help.open('examples'));
+const examplesHint = $('examples-hint');
+const isBlank = (state) => !state.data.sets.length && state.rows.every((r) => isExpr(r) && !r.text.trim());
 
 const solvePanel = createSolvePanel({ root: $('tab-solve'), store, getAnalysis, onShowOnGraph: showOnGraph });
 
@@ -419,6 +435,7 @@ document.addEventListener('paste', (e) => {
 // ---- render loop ---------------------------------------------------------------------------
 function renderAll(state) {
   exprList.render(state, analysis);
+  examplesHint.hidden = !isBlank(state);
   calc.render(state);
   solvePanel.render(state);
   dataPanel.render(state);

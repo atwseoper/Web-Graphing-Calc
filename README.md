@@ -20,6 +20,7 @@ Status: version 1.0, with the version 2 roadmap under way. Phases 0–4 (graphin
 - Data: open CSV files or paste spreadsheet cells, with automatic detection of separators, decimal commas (1,5) and headers; several data sets; an editable table; σy error bars
 - Photo digitiser: read data points off a photo or screenshot of a graph, calibrated by its axes (linear or log, even tilted), a known length, or four known points for photos taken at an angle; a magnifier for aiming; the photo itself is never stored
 - Curve fitting: line, polynomial, exponential, power, logarithmic, logistic, sinusoidal, Gaussian and custom models; exact QR for models linear in their parameters, Levenberg–Marquardt for the rest; standard errors, 95% intervals, R², χ² for weighted fits, confidence and prediction bands, residual plots; export of data and results. Validated against the NIST StRD certified values.
+- Notes and folders to organise and explain your rows, with drag-to-reorder; a gallery of ten built-in examples in Help
 - Undo and redo; share a whole project (graphs, data and fits) as a link, with nothing uploaded (opening one asks first); save and open project files; save the graph as a PNG with a key; install it on your phone's home screen or as a Windows app, where it starts with no connection and offers new versions with a “New version · Reload” message
 
 ## Development
@@ -38,7 +39,7 @@ Every push to `main` runs the tests, builds the file and deploys it to GitHub Pa
 ### Source layout
 
 ```
-src/            index.html shell, styles/, js/ (ES modules)
+src/            index.html shell, styles/, js/ (ES modules), examples/ (built-in example projects, inlined by the build)
 tests/          unit tests for pure (DOM-free) modules
 build/          zero-dependency bundler, build script and dev server
 docs/           design document

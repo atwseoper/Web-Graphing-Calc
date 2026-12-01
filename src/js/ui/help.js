@@ -3,8 +3,9 @@
 // screen; the chips at the top switch pages.
 import { h } from './dom.js';
 import { ICONS } from './icons.js';
+import { examplesList } from './examples.js';
 
-const PAGES = [['where', 'Where things work'], ['graph', 'Graph'], ['data', 'Data'], ['solve', 'Solve'], ['calc', 'Calc'], ['typing', 'Typing']];
+const PAGES = [['examples', 'Examples'], ['where', 'Where things work'], ['graph', 'Graph'], ['data', 'Data'], ['solve', 'Solve'], ['calc', 'Calc'], ['typing', 'Typing']];
 
 // An example row: what to type, and what it does.
 const ex = (code, what) => h('tr', {}, h('td', {}, h('code', {}, code)), h('td', {}, what));
@@ -373,11 +374,24 @@ function typingPage() {
   ];
 }
 
+// ---- examples gallery (Phase 10b, D73) ------------------------------------------------------
+let openExample = null;
+function examplesPage() {
+  return [
+    section('Examples',
+      p('Ready-made projects that show what the calculator can do. Opening one replaces your work on screen; ', b('Undo'), ' brings it back.'),
+      examplesList((ex) => openExample && openExample(ex))),
+  ];
+}
+
 const BUILDERS = {
+  examples: examplesPage,
   where: wherePage, graph: graphPage, data: dataPage, solve: solvePage, calc: calcPage, typing: typingPage,
 };
 
-export function createHelp({ backdrop, openBtn, getTab }) {
+export function createHelp({
+  backdrop, openBtn, getTab, onOpenExample = null,
+}) {
   const dialog = backdrop.querySelector('.help-dialog');
   const body = h('div', { class: 'help-body' });
   const chips = {};
@@ -395,8 +409,14 @@ export function createHelp({ backdrop, openBtn, getTab }) {
     body.scrollTop = 0;
   }
 
-  function open() {
-    show(BUILDERS[getTab()] ? getTab() : 'graph');
+  openExample = onOpenExample && ((ex) => {
+    close();
+    onOpenExample(ex);
+  });
+
+  // Opens on the page for the current tab, or on `page` (e.g. 'examples').
+  function open(page) {
+    show(BUILDERS[page] ? page : BUILDERS[getTab()] ? getTab() : 'graph');
     backdrop.hidden = false;
     closeBtn.focus();
   }
@@ -406,7 +426,7 @@ export function createHelp({ backdrop, openBtn, getTab }) {
     openBtn.focus();
   }
 
-  openBtn.addEventListener('click', open);
+  openBtn.addEventListener('click', () => open());
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !backdrop.hidden) close();
