@@ -18,6 +18,7 @@ import { createSettings } from './ui/settings.js';
 import { ICONS } from './ui/icons.js';
 import { debounce } from './ui/dom.js';
 import { createHistory, applySnapshot } from './state/history.js';
+import { isExpr, normalizeRows, sameForAnalysis } from './state/rows.js';
 import { decodeShare, openProject, shareValueFromHash, projectSummary } from './state/share.js';
 import { createShareMenu } from './ui/share-menu.js';
 import { showToast } from './ui/toast.js';
@@ -45,7 +46,7 @@ const currentData = () => store.get().data;
 let analysis = analyse(store.get().rows, store.get().settings, currentData);
 // Rows that use a data set's columns (D_1.x, Phase 9a-2) are worked out again as the data changes.
 const COLUMN_REF = /[Dd](?:_\w+)?\.[xy]/;
-const usesColumns = (state) => state.rows.some((r) => COLUMN_REF.test(r.text))
+const usesColumns = (state) => state.rows.some((r) => isExpr(r) && COLUMN_REF.test(r.text))
   || state.data.sets.some((set) => set.fits.some((f) => f.model === 'custom' && COLUMN_REF.test(f.custom)));
 const getAnalysis = () => analysis;
 const fitCache = createFitCache();
@@ -81,7 +82,14 @@ $('btn-home').addEventListener('click', () => graph.home());
 $('btn-fit').addEventListener('click', () => graph.fit());
 
 const exprList = createExprList({
-  listEl: $('expr-list'), addBtn: $('btn-add-row'), store, graph, secantPlayer, cobwebPlayer,
+  listEl: $('expr-list'),
+  addBtn: $('btn-add-row'),
+  addNoteBtn: $('btn-add-note'),
+  addFolderBtn: $('btn-add-folder'),
+  store,
+  graph,
+  secantPlayer,
+  cobwebPlayer,
 });
 secantPlayer.onChange(() => {
   graph.requestDraw();
@@ -103,9 +111,9 @@ function showOnGraph(result) {
     let nextId = s.nextId;
     // New rows go before any blank rows at the end of the list.
     let at = rows.length;
-    while (at > 0 && !rows[at - 1].text.trim()) at--;
+    while (at > 0 && isExpr(rows[at - 1]) && !rows[at - 1].text.trim()) at--;
     for (const text of result.graph) {
-      const i = rows.findIndex((r) => r.text.trim() === text);
+      const i = rows.findIndex((r) => isExpr(r) && r.text.trim() === text);
       if (i >= 0) {
         if (rows[i].hidden) rows[i] = { ...rows[i], hidden: false };
         if (firstId === null) firstId = rows[i].id;
@@ -115,7 +123,9 @@ function showOnGraph(result) {
       rows.splice(at++, 0, row);
       if (firstId === null) firstId = row.id;
     }
-    return { ...s, rows, nextId, ui: { ...s.ui, tab: 'graph' } };
+    return {
+      ...s, rows: normalizeRows(rows), nextId, ui: { ...s.ui, tab: 'graph' },
+    };
   });
   if (result.frame) graph.frameX(result.frame[0], result.frame[1]);
   if (firstId !== null) graph.select(firstId);
@@ -422,7 +432,8 @@ function renderAll(state) {
 
 store.subscribe((state, prev) => {
   if (!restoring) undoHistory.record(prev, state);
-  if (state.rows !== prev.rows || state.settings !== prev.settings || (state.data !== prev.data && usesColumns(state))) {
+  // Typing a note or collapsing a folder (Phase 10a) doesn't change any result.
+  if (!sameForAnalysis(state.rows, prev.rows) || state.settings !== prev.settings || (state.data !== prev.data && usesColumns(state))) {
     analysis = analyse(state.rows, state.settings, currentData);
   }
   if (state.settings !== prev.settings) {

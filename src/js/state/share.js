@@ -47,6 +47,7 @@ export function shiftProjectPositions(state, delta) {
     return r.text;
   };
   const rows = state.rows.map((row) => {
+    if (row.kind === 'note' || row.kind === 'folder') return row; // plain text, never positions
     const out = { ...row };
     for (const f of ROW_FIELDS) out[f] = fix(row[f]);
     return out;
@@ -172,15 +173,20 @@ function listText(parts) {
 // e.g. "4 graphs, 1 point, 1 data set with 2 fits and Solve inputs". Takes a state from
 // openProject.
 export function projectSummary(state) {
-  const n = { graph: 0, point: 0, other: 0 };
+  const n = {
+    graph: 0, point: 0, other: 0, note: 0, folder: 0,
+  };
   for (const row of state.rows) {
-    const k = rowKind(String(row.text || ''));
+    // Notes and folders are counted, never parsed or quoted (D72).
+    const k = row.kind === 'note' || row.kind === 'folder' ? row.kind : rowKind(String(row.text || ''));
     if (k) n[k]++;
   }
   const parts = [];
   if (n.graph) parts.push(count(n.graph, 'graph'));
   if (n.point) parts.push(count(n.point, 'point'));
   if (n.other) parts.push(count(n.other, parts.length ? 'other row' : 'row'));
+  if (n.note) parts.push(count(n.note, 'note'));
+  if (n.folder) parts.push(count(n.folder, 'folder'));
   const sets = state.data ? state.data.sets : [];
   if (sets.length) {
     const fits = sets.reduce((t, s) => t + s.fits.length, 0);

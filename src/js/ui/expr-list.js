@@ -1,4 +1,4 @@
-// The list of expression rows in the Graph tab.
+// The list of rows in the Graph tab: expressions, and (Phase 10a) notes and folders.
 import { h, setText, setHidden } from './dom.js';
 import { ICONS } from './icons.js';
 import { newRow, nextColor, MAX_ODE_POINTS } from '../state/defaults.js';
@@ -18,6 +18,14 @@ import { prettyLayout, isRich } from '../expr/pretty.js';
 import { renderMath } from './math-view.js';
 import { listText, countText } from '../expr/lists.js';
 import { cobwebSteps, DEFAULT_COBWEB_STEPS } from '../numerics/cobweb.js';
+import {
+  kindOf, isExpr, insertRow as insertInto, deleteRow as deleteFrom, displayRows, nudgeRow, moveRow,
+  toggleFolderHidden, noteFromTyping,
+} from '../state/rows.js';
+import {
+  createNoteEls, renderNote, createFolderEls, renderFolder,
+} from './note-folder-rows.js';
+import { createRowDrag } from './row-drag.js';
 
 const ERROR_DELAY = 900; // ms after the last keystroke before showing an error in the row being edited
 const TABLE_ROWS = 10;
@@ -34,7 +42,7 @@ const INPUT_ATTRS = {
 };
 
 export function createExprList({
-  listEl, addBtn, store, graph, secantPlayer = null, cobwebPlayer = null,
+  listEl, addBtn, addNoteBtn = null, addFolderBtn = null, store, graph, secantPlayer = null, cobwebPlayer = null,
 }) {
   const els = new Map(); // row id -> element refs
   const taylorOpen = new Set(); // row ids whose Taylor coefficient table is open
@@ -48,15 +56,13 @@ export function createExprList({
     ...s, rows: s.rows.map((r) => (r.id === id ? { ...r, ...patch } : r)),
   }));
 
-  function insertRow(afterId, text = '', { focus = true } = {}) {
+  // A new row after row afterId (null: at the end), joining that row's folder (D72).
+  function insertRow(afterId, text = '', { focus = true, kind = 'expr' } = {}) {
     let id;
     store.update((s) => {
       id = s.nextId;
-      const row = newRow(id, nextColor(s.rows), text);
-      const rows = [...s.rows];
-      const at = afterId == null ? rows.length : rows.findIndex((r) => r.id === afterId) + 1;
-      rows.splice(at, 0, row);
-      return { ...s, nextId: id + 1, rows };
+      const row = newRow(id, kind === 'expr' ? nextColor(s.rows) : '', text, kind);
+      return { ...s, nextId: id + 1, rows: insertInto(s.rows, afterId, row) };
     });
     if (focus) focusRow(id);
     return id;
@@ -71,11 +77,11 @@ export function createExprList({
   const rowById = (id) => store.get().rows.find((k) => k.id === id);
 
   function deleteRow(id, focusNeighbour = false) {
-    const rows = store.get().rows;
-    const idx = rows.findIndex((r) => r.id === id);
-    const neighbour = rows[idx - 1] || rows[idx + 1];
+    const shown = displayRows(store.get().rows);
+    const idx = shown.findIndex((r) => r.id === id);
+    const neighbour = shown[idx - 1] || shown[idx + 1];
     store.update((s) => {
-      const left = s.rows.filter((r) => r.id !== id);
+      const left = deleteFrom(s.rows, id);
       if (left.length) return { ...s, rows: left };
       const fresh = newRow(s.nextId, nextColor([]));
       return { ...s, nextId: s.nextId + 1, rows: [fresh] };
@@ -85,7 +91,7 @@ export function createExprList({
 
   function focusRow(id, atEnd = false) {
     const e = els.get(id);
-    if (!e) return;
+    if (!e || e.li.hidden) return;
     e.input.focus();
     if (atEnd) {
       const n = e.input.value.length;
@@ -94,11 +100,67 @@ export function createExprList({
     e.li.scrollIntoView({ block: 'nearest' });
   }
 
-  addBtn.addEventListener('click', () => {
+  // The add buttons (D72): Expression, Note and Folder, each added at the end of the list.
+  // An empty row already at the end is used rather than adding another.
+  const addAtEnd = (kind) => {
     const rows = store.get().rows;
     const last = rows[rows.length - 1];
-    if (last && !last.text.trim()) focusRow(last.id);
-    else insertRow(null);
+    if (last && kindOf(last) === kind && !last.text.trim() && !last.folder && kind !== 'folder') focusRow(last.id);
+    else insertRow(null, '', { kind });
+  };
+  addBtn.addEventListener('click', () => addAtEnd('expr'));
+  if (addNoteBtn) addNoteBtn.addEventListener('click', () => addAtEnd('note'));
+  if (addFolderBtn) addFolderBtn.addEventListener('click', () => addAtEnd('folder'));
+
+  // Moving the focus to the row above or below (as shown), and moving a row (Alt+↑ / ↓).
+  function nav(id, delta) {
+    const shown = displayRows(store.get().rows);
+    const next = shown[shown.findIndex((r) => r.id === id) + delta];
+    if (!next) return false;
+    focusRow(next.id, true);
+    return true;
+  }
+  function nudge(id, delta) {
+    const e = els.get(id);
+    const caret = e && document.activeElement === e.input ? [e.input.selectionStart, e.input.selectionEnd] : null;
+    store.update((s) => {
+      const rows = nudgeRow(s.rows, id, delta);
+      return rows === s.rows ? s : { ...s, rows };
+    });
+    // Reordering the list's elements can take the focus away: put it back.
+    if (caret && document.activeElement !== e.input) {
+      e.input.focus();
+      e.input.setSelectionRange(caret[0], caret[1]);
+    }
+    if (e) e.li.scrollIntoView({ block: 'nearest' });
+  }
+  const removeEmpty = (id) => {
+    if (store.get().rows.length <= 1) return false;
+    deleteRow(id, true);
+    return true;
+  };
+  const rowCtx = {
+    updateRow,
+    rowById,
+    nav,
+    nudge,
+    removeEmpty,
+    remove: (id) => deleteRow(id),
+    insertAfter: (id) => insertRow(id),
+    toggleHidden: (id) => store.update((s) => {
+      const rows = toggleFolderHidden(s.rows, id);
+      return rows === s.rows ? s : { ...s, rows };
+    }),
+  };
+
+  // Dragging rows by their left-hand column.
+  createRowDrag({
+    listEl,
+    getRows: () => store.get().rows,
+    onMove: (id, slot) => store.update((s) => {
+      const rows = moveRow(s.rows, id, slot);
+      return rows === s.rows ? s : { ...s, rows };
+    }),
   });
 
   // ---- row elements -------------------------------------------------------------------
@@ -109,24 +171,34 @@ export function createExprList({
       'aria-label': 'Expression', placeholder: 'Type an expression, e.g. y = x²',
     });
     input.addEventListener('input', () => {
+      // " at the start of an empty row makes it a note (Q20, D72).
+      const r = rowById(id);
+      const noteText = r ? noteFromTyping(r.text, input.value) : null;
+      if (noteText !== null) {
+        updateRow(id, { kind: 'note', text: noteText, color: '' });
+        const ne = els.get(id);
+        if (ne && ne.kind === 'note') {
+          ne.input.focus();
+          ne.input.setSelectionRange(noteText.length, noteText.length);
+        }
+        return;
+      }
       lastEdit.set(id, Date.now());
       updateRow(id, { text: input.value });
       scheduleErrorRefresh();
     });
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
+      if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault();
+        nudge(id, e.key === 'ArrowUp' ? -1 : 1);
+      } else if (e.key === 'Enter') {
         e.preventDefault();
         insertRow(id);
       } else if (e.key === 'Backspace' && input.value === '' && store.get().rows.length > 1) {
         e.preventDefault();
         deleteRow(id, true);
       } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        const rows = store.get().rows;
-        const idx = rows.findIndex((r) => r.id === id) + (e.key === 'ArrowUp' ? -1 : 1);
-        if (rows[idx]) {
-          e.preventDefault();
-          focusRow(rows[idx].id, true);
-        }
+        if (nav(id, e.key === 'ArrowUp' ? -1 : 1)) e.preventDefault();
       }
     });
     input.addEventListener('blur', () => scheduleErrorRefresh(0));
@@ -393,13 +465,13 @@ export function createExprList({
     });
 
     const li = h('li', { class: 'expr-row', dataset: { id: String(id) } },
-      h('div', { class: 'row-left' }, swatch, num),
+      h('div', { class: 'row-left', 'data-drag': '', title: 'Tap to show or hide · hold and drag to move' }, swatch, num),
       h('div', { class: 'expr-main' }, input, pretty, status, listBox, warn, missing, slider, seqBox, domain, ode, table),
       h('div', { class: 'row-actions' }, analysisBtn, tableBtn, delBtn),
       analysisPanel,
     );
     return {
-      li, input, swatch, num, status, warn, listBox, listSummary, listCount, listMore, listAll, listKey: '',
+      kind: 'expr', li, input, swatch, num, status, warn, listBox, listSummary, listCount, listMore, listAll, listKey: '',
       seqBox, seqBtn, cobwebBtn, cobwebN, cobwebPlay, cobwebOpts, cobwebErr, domain, domMinInput, domMaxInput, domVar1, domError,
       table, tStart, tStep, tHeadA, tHeadB, tBody, tableErr, tableBtn,
       missing, missingKey: '', slider, range, sMin, sMax, sStep, playBtn, sliderName: null, pretty, prettyKey: null,
@@ -431,14 +503,26 @@ export function createExprList({
         lastEdit.delete(id);
       }
     }
+    const collapsed = new Set(state.rows.filter((r) => kindOf(r) === 'folder' && r.collapsed).map((r) => r.id));
     state.rows.forEach((row, i) => {
+      const kind = kindOf(row);
       let e = els.get(row.id);
+      if (e && e.kind !== kind) { // e.g. " typed in an empty row made it a note
+        e.li.remove();
+        stopPlaying(row.id);
+        e = null;
+      }
       if (!e) {
-        e = createRowEls(row);
+        e = kind === 'note' ? createNoteEls(row, rowCtx) : kind === 'folder' ? createFolderEls(row, rowCtx) : createRowEls(row);
         els.set(row.id, e);
       }
       if (listEl.children[i] !== e.li) listEl.insertBefore(e.li, listEl.children[i] || null);
-      renderRow(e, row, analysis.rows[i], i, analysis);
+      e.li.classList.toggle('in-folder', !!row.folder);
+      setHidden(e.li, collapsed.has(row.folder));
+      if (e.li.hidden) return; // rows in a closed folder aren't drawn in the list
+      if (kind === 'note') renderNote(e, row);
+      else if (kind === 'folder') renderFolder(e, row, state.rows);
+      else renderRow(e, row, analysis.rows[i], i, analysis);
     });
   }
 

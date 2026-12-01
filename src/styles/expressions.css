@@ -1,4 +1,5 @@
 .expr-list {
+  position: relative; /* rows' offsetTop and the drop indicator (Phase 10a) */
   list-style: none;
   margin: 0;
   padding: 0;
@@ -19,9 +20,27 @@
 .expr-row.has-error:focus-within { border-left-color: var(--error); }
 
 .row-left {
+  position: relative;
   display: grid;
   place-items: center;
   height: 52px;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+/* Grip dots: the left-hand column is the row's drag handle (Phase 10a). */
+.row-left[data-drag] { cursor: grab; }
+.row-left[data-drag]::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  width: 6px;
+  height: 14px;
+  margin-top: -7px;
+  background: radial-gradient(circle, var(--text-muted) 1.1px, transparent 1.4px) 0 0 / 3px 3.5px;
+  opacity: 0.45;
+  pointer-events: none;
 }
 
 .swatch {
@@ -198,11 +217,34 @@
 }
 .expr-table td:first-child, .expr-table th:first-child { width: 40%; }
 
-.add-row {
+.add-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding-right: 4px;
+}
+.add-small {
   display: flex;
   align-items: center;
+  gap: 5px;
+  min-height: 52px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.add-small:hover { color: var(--accent); }
+.add-small svg { width: 18px; height: 18px; }
+.add-row {
+  display: flex;
+  flex: 1;
+  align-items: center;
   gap: 8px;
-  width: 100%;
+  min-width: 0;
   min-height: 52px;
   padding: 0 14px;
   border: 0;
@@ -376,3 +418,94 @@
 .taylor-table td:first-child, .taylor-table th:first-child { width: 2.5em; text-align: right; color: var(--text-muted); }
 .taylor-table td:last-child { overflow-wrap: anywhere; }
 .taylor-table tr.is-zero td:last-child { color: var(--text-muted); }
+
+/* ---- Notes, folders and reordering (Phase 10a) ---------------------------------------- */
+.expr-row.in-folder { padding-left: 14px; }
+.expr-row.in-folder .row-left { border-left: 2px solid var(--border); }
+
+.row-icon { display: grid; place-items: center; color: var(--text-muted); }
+.row-icon svg { width: 20px; height: 20px; }
+
+.note-input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin: 4px 0;
+  padding: 11px 4px;
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.note-input::placeholder { color: var(--text-muted); opacity: 0.7; }
+.note-row .expr-main { padding-bottom: 2px; }
+
+.folder-row { background: var(--surface-2); }
+.folder-toggle {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.folder-toggle svg { width: 18px; height: 18px; transform: rotate(90deg); transition: transform 0.15s; }
+.folder-row.is-collapsed .folder-toggle svg { transform: none; }
+.folder-name {
+  display: block;
+  width: 100%;
+  height: 52px;
+  padding: 0 4px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 17px;
+  font-weight: 600;
+}
+.folder-name::placeholder { color: var(--text-muted); opacity: 0.7; font-weight: 500; }
+.folder-summary {
+  margin: -10px 4px 6px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+.folder-eye.is-some { opacity: 0.5; }
+
+.char-count {
+  margin: -6px 4px 4px;
+  font-size: 0.8rem;
+  text-align: right;
+  color: var(--text-muted);
+}
+.char-count.is-full { color: var(--error); }
+
+.expr-row.is-dragging {
+  position: relative;
+  z-index: 3;
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+  opacity: 0.95;
+}
+.expr-list.is-reordering .expr-row:not(.is-dragging) { transition: none; }
+.expr-list.is-reordering, .expr-list.is-reordering * { cursor: grabbing !important; }
+.drop-indicator {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 4;
+}
+.drop-indicator.is-in-folder { left: 30px; }
