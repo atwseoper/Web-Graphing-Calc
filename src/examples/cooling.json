@@ -1,0 +1,179 @@
+{
+ "app": "web-graphing-calc",
+ "version": 1,
+ "nextId": 3,
+ "rows": [
+  {
+   "id": 1,
+   "kind": "note",
+   "text": "Temperatures (°C) of a cup of tea every 2 minutes. The custom fit T = a + b·e^(−kt) finds the room temperature a, the starting difference b and the cooling rate k. Open the Data tab to see the fit card.",
+   "folder": 0
+  },
+  {
+   "id": 2,
+   "kind": "note",
+   "text": "These readings are made up for the example.",
+   "folder": 0
+  }
+ ],
+ "view": null,
+ "settings": {
+  "angle": "rad",
+  "grid": "cartesian",
+  "xAxis": "linear",
+  "yAxis": "linear",
+  "quartiles": "ti",
+  "listIndex": "1"
+ },
+ "solve": {
+  "mode": "equation",
+  "equation": "",
+  "solveFor": "",
+  "given": {},
+  "from": "",
+  "to": "",
+  "polynomial": "",
+  "system": [
+   "",
+   ""
+  ]
+ },
+ "data": {
+  "nextId": 3,
+  "active": 1,
+  "sets": [
+   {
+    "id": 1,
+    "name": "Tea",
+    "color": "#0f9d8a",
+    "hidden": false,
+    "decimal": "point",
+    "xName": "t (min)",
+    "yName": "T (°C)",
+    "hasSigma": false,
+    "display": "scatter",
+    "histColumn": "x",
+    "binWidth": null,
+    "points": [
+     [
+      0,
+      90.1,
+      null,
+      0
+     ],
+     [
+      2,
+      80.8,
+      null,
+      0
+     ],
+     [
+      4,
+      73.3,
+      null,
+      0
+     ],
+     [
+      6,
+      66.3,
+      null,
+      0
+     ],
+     [
+      8,
+      60.3,
+      null,
+      0
+     ],
+     [
+      10,
+      55.5,
+      null,
+      0
+     ],
+     [
+      12,
+      50.6,
+      null,
+      0
+     ],
+     [
+      14,
+      46.9,
+      null,
+      0
+     ],
+     [
+      16,
+      43.6,
+      null,
+      0
+     ],
+     [
+      18,
+      40.4,
+      null,
+      0
+     ],
+     [
+      20,
+      38,
+      null,
+      0
+     ],
+     [
+      24,
+      34,
+      null,
+      0
+     ],
+     [
+      28,
+      30.6,
+      null,
+      0
+     ],
+     [
+      32,
+      28.4,
+      null,
+      0
+     ],
+     [
+      36,
+      26.5,
+      null,
+      0
+     ],
+     [
+      40,
+      25.3,
+      null,
+      0
+     ]
+    ],
+    "fits": [
+     {
+      "id": 2,
+      "model": "custom",
+      "color": "#c2255c",
+      "hidden": false,
+      "degree": 2,
+      "custom": "a + b e^(-k x)",
+      "start": {
+       "a": "20",
+       "b": "70",
+       "k": "0.05"
+      },
+      "weighted": true,
+      "bands": "conf",
+      "residuals": false
+     }
+    ]
+   }
+  ]
+ },
+ "ui": {
+  "tab": "graph"
+ }
+}

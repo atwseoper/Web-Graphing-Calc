@@ -1655,6 +1655,7 @@ export function createGraphView({
     if (!vp) return; // not sized yet: resize() reads the view from the store
     vp = view ? createViewport({ width: vp.width, height: vp.height, ...view }) : homeViewport(vp.width, vp.height, wantedAxes());
     syncAxes();
+    persistView(); // so a framed example (Phase 10b) keeps its view after a reload
     trace = null;
     poiSel = null;
     requestDraw();

@@ -32,6 +32,13 @@ function buildInfo() {
   return `v${pkg.version} · ${sha} · ${date}`;
 }
 
+// src/examples/index.json lists the examples; each entry gets its project file inlined.
+export function readExamples() {
+  const dir = join(SRC, 'examples');
+  const index = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8'));
+  return index.map((e) => ({ ...e, project: JSON.parse(readFileSync(join(dir, e.file), 'utf8')) }));
+}
+
 export function build() {
   let html = readFileSync(join(SRC, 'index.html'), 'utf8');
 
@@ -48,6 +55,12 @@ export function build() {
   if (/<link\s+rel="stylesheet"|<script\s+type="module"\s+src=/.test(html)) {
     throw new Error('index.html still references an external stylesheet or module after inlining');
   }
+
+  // The built-in examples (Phase 10b, D73), in the order of src/examples/index.json.
+  const examplesTag = /<script type="application\/json" id="examples-data"><\/script>/;
+  if (!examplesTag.test(html)) throw new Error('index.html has no examples-data script to fill');
+  const examples = JSON.stringify(readExamples()).replace(/<\//g, '<\\/');
+  html = html.replace(examplesTag, () => `<script type="application/json" id="examples-data">${examples}</script>`);
 
   const info = buildInfo();
   html = html.replaceAll('__BUILD_INFO__', info);

@@ -57,6 +57,7 @@ Required Notice: Copyright (c) 2026 atwseoper (https://github.com/atwseoper)
       <div class="panel-body">
         <div id="tab-graph" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-graph">
           <ol id="expr-list" class="expr-list" aria-label="Expressions"></ol>
+          <p id="examples-hint" class="examples-hint" hidden>New here? <button type="button" class="link-btn" id="btn-examples-hint">Open an example</button> to see what the calculator can do.</p>
           <div class="add-bar">
             <button id="btn-add-row" class="add-row" type="button"><span data-icon="plus"></span>Add expression</button>
             <button id="btn-add-note" class="add-small" type="button" aria-label="Add a note"><span data-icon="note"></span>Note</button>
@@ -101,6 +102,8 @@ Required Notice: Copyright (c) 2026 atwseoper (https://github.com/atwseoper)
   <div id="share-confirm" class="help-backdrop confirm-backdrop" hidden>
     <div class="help-dialog confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title"></div>
   </div>
+  <!-- The built-in examples (Phase 10b, D73): filled in by the build; empty in development, where the page fetches examples/. -->
+  <script type="application/json" id="examples-data"></script>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

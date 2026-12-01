@@ -1,0 +1,103 @@
+{
+ "app": "web-graphing-calc",
+ "version": 1,
+ "nextId": 4,
+ "rows": [
+  {
+   "id": 1,
+   "kind": "note",
+   "text": "The Taylor polynomial of sin x about 0, drawn dashed. Each extra term widens the range where it matches. The coefficients are exact fractions: x − x³/6 + x⁵/120 …",
+   "folder": 0
+  },
+  {
+   "id": 2,
+   "text": "y = sin(x)",
+   "color": "#2f6fed",
+   "hidden": false,
+   "domainMin": "",
+   "domainMax": "",
+   "showTable": false,
+   "tableStart": "",
+   "tableStep": "",
+   "sliderMin": "",
+   "sliderMax": "",
+   "sliderStep": "",
+   "showAnalysis": true,
+   "showDeriv": false,
+   "atX": "",
+   "intFrom": "",
+   "intTo": "",
+   "riemann": "",
+   "riemannN": "",
+   "taylor": true,
+   "taylorN": "N",
+   "taylorAt": "0",
+   "secant": false,
+   "secantH": "",
+   "odePoints": [],
+   "sequence": false,
+   "cobweb": false,
+   "cobwebN": ""
+  },
+  {
+   "id": 3,
+   "text": "N = 3",
+   "color": "#e8590c",
+   "hidden": false,
+   "domainMin": "",
+   "domainMax": "",
+   "showTable": false,
+   "tableStart": "",
+   "tableStep": "",
+   "sliderMin": "1",
+   "sliderMax": "25",
+   "sliderStep": "1",
+   "showAnalysis": false,
+   "showDeriv": false,
+   "atX": "",
+   "intFrom": "",
+   "intTo": "",
+   "riemann": "",
+   "riemannN": "",
+   "taylor": false,
+   "taylorN": "",
+   "taylorAt": "",
+   "secant": false,
+   "secantH": "",
+   "odePoints": [],
+   "sequence": false,
+   "cobweb": false,
+   "cobwebN": ""
+  }
+ ],
+ "view": null,
+ "settings": {
+  "angle": "rad",
+  "grid": "cartesian",
+  "xAxis": "linear",
+  "yAxis": "linear",
+  "quartiles": "ti",
+  "listIndex": "1"
+ },
+ "solve": {
+  "mode": "equation",
+  "equation": "",
+  "solveFor": "",
+  "given": {},
+  "from": "",
+  "to": "",
+  "polynomial": "",
+  "system": [
+   "",
+   ""
+  ]
+ },
+ "data": {
+  "nextId": 1,
+  "active": null,
+  "sets": []
+ },
+ "ui": {
+  "tab": "graph"
+ }
+}

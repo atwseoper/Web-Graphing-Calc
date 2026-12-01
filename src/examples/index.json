@@ -1,0 +1,115 @@
+[
+ {
+  "file": "projectile.json",
+  "title": "Projectile",
+  "description": "Drag the launch arrow’s tip to change the speed and angle; the path, range and highest point follow.",
+  "frame": [
+   -2,
+   22,
+   -2,
+   12
+  ]
+ },
+ {
+  "file": "cooling.json",
+  "title": "Newton’s law of cooling",
+  "description": "A cup of tea’s temperature every 2 minutes, fitted with T = a + b·e^(−kt) to find the room temperature a.",
+  "frame": [
+   -2,
+   42,
+   0,
+   100
+  ]
+ },
+ {
+  "file": "lissajous.json",
+  "title": "Lissajous curves",
+  "description": "Two sine waves at right angles. Press ▷ on the slider to sweep the phase and watch the figure turn.",
+  "frame": [
+   -1.3,
+   1.3,
+   -1.3,
+   1.3
+  ],
+  "equal": true
+ },
+ {
+  "file": "harvesting.json",
+  "title": "Fishing a population",
+  "description": "A slope field for logistic growth with a catch. Raise the catch h and watch the population’s steady levels meet and vanish.",
+  "frame": [
+   -1,
+   21,
+   -1,
+   12
+  ]
+ },
+ {
+  "file": "logistic-map.json",
+  "title": "Logistic map cobweb",
+  "description": "A population model that settles, oscillates or turns chaotic as its growth rate rises. Play the cobweb a step at a time.",
+  "frame": [
+   -0.05,
+   1.05,
+   -0.05,
+   1.05
+  ],
+  "equal": true
+ },
+ {
+  "file": "riemann.json",
+  "title": "Riemann sums",
+  "description": "Rectangles under a curve get closer to the exact area as n grows. Press ▷ on n to watch.",
+  "frame": [
+   -0.5,
+   4.5,
+   -1,
+   9
+  ]
+ },
+ {
+  "file": "normal.json",
+  "title": "Normal probabilities",
+  "description": "The shaded area under a normal curve is a probability. Move μ, σ and the limits.",
+  "frame": [
+   -5,
+   5,
+   -0.08,
+   0.5
+  ]
+ },
+ {
+  "file": "arch.json",
+  "title": "Fitting an arch",
+  "description": "Points along a stone arch, as the photo digitiser gives them, fitted with a parabola and with a catenary.",
+  "frame": [
+   -6,
+   6,
+   -0.5,
+   7
+  ]
+ },
+ {
+  "file": "taylor.json",
+  "title": "Taylor polynomials",
+  "description": "Polynomials that hug sin x more closely as their degree grows. Press ▷ on the degree.",
+  "frame": [
+   -10,
+   10,
+   -3,
+   3
+  ]
+ },
+ {
+  "file": "roses.json",
+  "title": "Polar roses and families",
+  "description": "One row draws many curves: a list of values makes a family. Plus a polar rose with a slider.",
+  "frame": [
+   -3.2,
+   3.2,
+   -3.2,
+   3.2
+  ],
+  "equal": true
+ }
+]

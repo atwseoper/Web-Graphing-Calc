@@ -509,3 +509,21 @@
   z-index: 4;
 }
 .drop-indicator.is-in-folder { left: 30px; }
+
+/* ---- Examples (Phase 10b) ------------------------------------------------------------- */
+.examples-hint {
+  margin: 10px 14px 0;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}

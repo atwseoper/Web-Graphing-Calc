@@ -1,0 +1,103 @@
+{
+ "app": "web-graphing-calc",
+ "version": 1,
+ "nextId": 4,
+ "rows": [
+  {
+   "id": 1,
+   "kind": "note",
+   "text": "The midpoint sum of n rectangles against the exact integral from 0 to 4. The panel under the curve shows both; press ▷ next to n to add rectangles.",
+   "folder": 0
+  },
+  {
+   "id": 2,
+   "text": "f(x) = 2 + 3sin(x) + x^2/4",
+   "color": "#2f6fed",
+   "hidden": false,
+   "domainMin": "",
+   "domainMax": "",
+   "showTable": false,
+   "tableStart": "",
+   "tableStep": "",
+   "sliderMin": "",
+   "sliderMax": "",
+   "sliderStep": "",
+   "showAnalysis": true,
+   "showDeriv": false,
+   "atX": "",
+   "intFrom": "0",
+   "intTo": "4",
+   "riemann": "mid",
+   "riemannN": "n",
+   "taylor": false,
+   "taylorN": "",
+   "taylorAt": "",
+   "secant": false,
+   "secantH": "",
+   "odePoints": [],
+   "sequence": false,
+   "cobweb": false,
+   "cobwebN": ""
+  },
+  {
+   "id": 3,
+   "text": "n = 4",
+   "color": "#e8590c",
+   "hidden": false,
+   "domainMin": "",
+   "domainMax": "",
+   "showTable": false,
+   "tableStart": "",
+   "tableStep": "",
+   "sliderMin": "1",
+   "sliderMax": "60",
+   "sliderStep": "1",
+   "showAnalysis": false,
+   "showDeriv": false,
+   "atX": "",
+   "intFrom": "",
+   "intTo": "",
+   "riemann": "",
+   "riemannN": "",
+   "taylor": false,
+   "taylorN": "",
+   "taylorAt": "",
+   "secant": false,
+   "secantH": "",
+   "odePoints": [],
+   "sequence": false,
+   "cobweb": false,
+   "cobwebN": ""
+  }
+ ],
+ "view": null,
+ "settings": {
+  "angle": "rad",
+  "grid": "cartesian",
+  "xAxis": "linear",
+  "yAxis": "linear",
+  "quartiles": "ti",
+  "listIndex": "1"
+ },
+ "solve": {
+  "mode": "equation",
+  "equation": "",
+  "solveFor": "",
+  "given": {},
+  "from": "",
+  "to": "",
+  "polynomial": "",
+  "system": [
+   "",
+   ""
+  ]
+ },
+ "data": {
+  "nextId": 1,
+  "active": null,
+  "sets": []
+ },
+ "ui": {
+  "tab": "graph"
+ }
+}

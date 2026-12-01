@@ -30,3 +30,14 @@ test('build writes the service worker beside the page (D45)', () => {
   assert.deepEqual(html.match(/['"`][^'"`\n]*sw\.js['"`]/g), ["'./sw.js'"]);
   assert.match(html, /\.register\('\.\/sw\.js'\)/);
 });
+
+test('build inlines the built-in examples (D73)', () => {
+  build();
+  const html = readFileSync(new URL('../dist/graphcalc.html', import.meta.url), 'utf8');
+  const m = html.match(/<script type="application\/json" id="examples-data">([\s\S]*?)<\/script>/);
+  assert.ok(m, 'examples-data script present');
+  const list = JSON.parse(m[1]);
+  const index = JSON.parse(readFileSync(new URL('../src/examples/index.json', import.meta.url), 'utf8'));
+  assert.deepEqual(list.map((e) => e.file), index.map((e) => e.file));
+  assert.ok(list.every((e) => e.project && Array.isArray(e.project.rows)), 'each example carries its project');
+});
