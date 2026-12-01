@@ -3,7 +3,7 @@
 // row and compiles what needs plotting or evaluating.
 //
 // Row kinds:
-//   'empty'       blank row
+//   'empty'       blank row, or a note or folder (Phase 10a)
 //   'error'       { error: { message, start, end, missing? } }
 //                 missing: names that are not defined (offered as sliders)
 //   'value'       a constant expression: { value }
@@ -160,6 +160,8 @@ export function analyse(rows, settings = {}, data = null) {
   const base = settings.listIndex === '0' ? 0 : 1; // list positions count from 1 or 0 (D61)
   const results = rows.map(() => null);
   const parsed = rows.map((row) => {
+    // Notes and folders (Phase 10a) are never evaluated: they count as empty rows.
+    if (row.kind === 'note' || row.kind === 'folder') return { empty: true };
     const text = (row.text || '').trim();
     if (!text) return { empty: true };
     try {

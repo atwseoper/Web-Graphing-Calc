@@ -33,4 +33,11 @@ export const ICONS = {
   image: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-9 9"/>'),
   open: svg('<path d="M3 7V5h7l2 2h9v12H3z"/><path d="M12 11v6M9 14l3-3 3 3"/>'),
   pause: svg('<path d="M8 5v14M16 5v14"/>'),
+  // Notes, folders and their buttons (Phase 10a).
+  note: svg('<path d="M5 4h14v11l-5 5H5z"/><path d="M14 20v-5h5"/><path d="M8 9h8M8 12.5h5"/>'),
+  folder: svg('<path d="M3 6.5V19h18V8.5h-9l-2-2z"/>'),
+  chevron: svg('<path d="M9 6l6 6-6 6"/>'),
+  eye: svg('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+  eyeOff: svg('<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3 3.7M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 4.4-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
+  examples: svg('<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><path d="M14 20c1.5-5 4.5-5 6-1"/>'),
 };

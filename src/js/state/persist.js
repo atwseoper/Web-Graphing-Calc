@@ -7,6 +7,9 @@ import {
 import { newDataSet, MAX_SETS, DISPLAY_MODES } from '../data/table.js';
 import { QUARTILE_METHODS } from '../data/summary.js';
 import { MAX_POINTS } from '../data/csv.js';
+import {
+  normalizeRows, MAX_NOTE, MAX_FOLDER_NAME, ROW_KINDS,
+} from './rows.js';
 
 export const STORAGE_KEY = 'graphcalc:v1';
 export const AXIS_TYPES = ['linear', 'log'];
@@ -21,7 +24,7 @@ export function serialize(state) {
   return JSON.stringify({
     version: STATE_VERSION,
     nextId: state.nextId,
-    rows: state.rows,
+    rows: state.rows.map(serializeRow),
     view: state.view,
     settings: state.settings,
     calc: { history: state.calc.history.slice(-MAX_HISTORY).map(historyEntry) },
@@ -29,6 +32,25 @@ export function serialize(state) {
     data: serializeData(state.data),
     ui: state.ui,
   });
+}
+
+// Notes and folders (Phase 10a) keep only their own fields, so they add little to a link.
+// Expression rows leave out the fields that only folders use.
+function serializeRow(row) {
+  const kind = row.kind || 'expr';
+  if (kind === 'note') {
+    return {
+      id: row.id, kind, text: row.text, folder: row.folder || 0,
+    };
+  }
+  if (kind === 'folder') {
+    return {
+      id: row.id, kind, text: row.text, collapsed: !!row.collapsed,
+    };
+  }
+  const { kind: _k, collapsed: _c, ...rest } = row;
+  if (!rest.folder) delete rest.folder;
+  return rest;
 }
 
 // Long lists from the Calc tab (Phase 9a) keep only their summary text when saved, so
@@ -70,7 +92,19 @@ export function deserialize(json) {
     for (const r of raw.rows) {
       if (!r || typeof r !== 'object' || !Number.isInteger(r.id) || seen.has(r.id)) continue;
       seen.add(r.id);
-      const row = newRow(r.id, /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : PALETTE[rows.length % PALETTE.length], str(r.text));
+      const kind = oneOf(r.kind, ROW_KINDS, 'expr');
+      const color = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : PALETTE[rows.length % PALETTE.length];
+      const folder = Number.isInteger(r.folder) && r.folder > 0 ? r.folder : 0;
+      if (kind !== 'expr') {
+        // Notes and folders are plain text (D72), capped at their lengths, with no colour.
+        const row = newRow(r.id, '', str(r.text).slice(0, kind === 'note' ? MAX_NOTE : MAX_FOLDER_NAME), kind);
+        if (kind === 'note') row.folder = folder;
+        else row.collapsed = bool(r.collapsed);
+        rows.push(row);
+        continue;
+      }
+      const row = newRow(r.id, color, str(r.text));
+      row.folder = folder;
       row.hidden = bool(r.hidden);
       row.domainMin = str(r.domainMin);
       row.domainMax = str(r.domainMax);
@@ -133,7 +167,7 @@ export function deserialize(json) {
   return {
     version: STATE_VERSION,
     nextId: Math.max(Number.isInteger(raw.nextId) ? raw.nextId : 0, maxId + 1),
-    rows: rows.length ? rows : d.rows,
+    rows: rows.length ? normalizeRows(rows) : d.rows,
     view,
     settings: {
       angle: oneOf(s.angle, ['rad', 'deg'], 'rad'),
