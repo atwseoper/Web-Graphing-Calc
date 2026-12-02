@@ -20,7 +20,7 @@ import { listText, countText } from '../expr/lists.js';
 import { cobwebSteps, DEFAULT_COBWEB_STEPS } from '../numerics/cobweb.js';
 import {
   kindOf, isExpr, insertRow as insertInto, deleteRow as deleteFrom, displayRows, nudgeRow, moveRow,
-  toggleFolderHidden, noteFromTyping,
+  toggleFolderHidden, noteFromTyping, folderRows, folderContentsText,
 } from '../state/rows.js';
 import {
   createNoteEls, renderNote, createFolderEls, renderFolder,
@@ -43,6 +43,7 @@ const INPUT_ATTRS = {
 
 export function createExprList({
   listEl, addBtn, addNoteBtn = null, addFolderBtn = null, store, graph, secantPlayer = null, cobwebPlayer = null,
+  confirm = null,
 }) {
   const els = new Map(); // row id -> element refs
   const taylorOpen = new Set(); // row ids whose Taylor coefficient table is open
@@ -76,17 +77,45 @@ export function createExprList({
 
   const rowById = (id) => store.get().rows.find((k) => k.id === id);
 
-  function deleteRow(id, focusNeighbour = false) {
+  function deleteRow(id, focusNeighbour = false, withRows = false) {
     const shown = displayRows(store.get().rows);
     const idx = shown.findIndex((r) => r.id === id);
     const neighbour = shown[idx - 1] || shown[idx + 1];
     store.update((s) => {
-      const left = deleteFrom(s.rows, id);
+      const left = deleteFrom(s.rows, id, { withRows });
+      if (left === s.rows) return s; // already gone
       if (left.length) return { ...s, rows: left };
       const fresh = newRow(s.nextId, nextColor([]));
       return { ...s, nextId: s.nextId + 1, rows: [fresh] };
     });
     if (focusNeighbour && neighbour) focusRow(neighbour.id, true);
+  }
+
+  // A folder's × (D74): a folder with rows in it asks whether to keep them (they move out
+  // of the folder, as before) or delete them too. Either way it's one undo step.
+  async function deleteFolder(id) {
+    const rows = store.get().rows;
+    const folder = rows.find((r) => r.id === id);
+    if (!folder) return;
+    const count = folderRows(rows, id).length;
+    if (!count || !confirm) {
+      deleteRow(id);
+      return;
+    }
+    const name = folder.text.trim();
+    const [it, they] = count === 1 ? ['it', 'it moves'] : ['them', 'they move'];
+    const answer = await confirm({
+      title: name ? `Delete folder “${name}”?` : 'Delete this folder?',
+      text: `It has ${folderContentsText(rows, id, ' and ')}.`,
+      note: `If you keep ${it}, ${they} out of the folder. You can undo either choice.`,
+      actions: [
+        { label: 'Cancel', value: 'cancel' },
+        { label: `Keep ${it}`, value: 'keep', kind: 'primary' },
+        { label: `Delete ${it} too`, value: 'delete', kind: 'danger' },
+      ],
+    });
+    // The rows as they are now: deleteRow does nothing if the folder went while asking.
+    if (answer === 'keep' || answer === 'delete') deleteRow(id, false, answer === 'delete');
   }
 
   function focusRow(id, atEnd = false) {
@@ -146,6 +175,7 @@ export function createExprList({
     nudge,
     removeEmpty,
     remove: (id) => deleteRow(id),
+    removeFolder: (id) => deleteFolder(id),
     insertAfter: (id) => insertRow(id),
     toggleHidden: (id) => store.update((s) => {
       const rows = toggleFolderHidden(s.rows, id);

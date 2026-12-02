@@ -4,12 +4,10 @@
 import { h, setText, setHidden } from './dom.js';
 import { ICONS } from './icons.js';
 import {
-  MAX_NOTE, MAX_FOLDER_NAME, folderRows, folderVisibility, isExpr,
+  MAX_NOTE, MAX_FOLDER_NAME, folderRows, folderVisibility, folderContentsText,
 } from '../state/rows.js';
 
 const COUNT_FROM = 0.9; // show "450 / 500" from 90% of the limit, as other capped fields do (D68)
-
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // Keys shared by notes and folder names. `nav` gets -1 / +1 to move focus, `nudge` -1 / +1
 // to move the row (Alt+↑ / Alt+↓), and `removeEmpty` deletes a row that has been emptied.
@@ -123,7 +121,7 @@ export function createFolderEls(row, ctx) {
     h('div', { class: 'row-actions' },
       eye,
       h('button', {
-        class: 'row-btn', type: 'button', html: ICONS.close, 'aria-label': 'Delete folder (its rows stay)', onClick: () => ctx.remove(id),
+        class: 'row-btn', type: 'button', html: ICONS.close, 'aria-label': 'Delete folder', onClick: () => ctx.removeFolder(id),
       })));
   return {
     kind: 'folder', li, input, toggle, eye, summary, count, eyeState: '',
@@ -136,14 +134,9 @@ export function renderFolder(e, row, rows) {
   e.toggle.setAttribute('aria-expanded', String(!row.collapsed));
   const name = row.text.trim() || 'folder';
   e.toggle.setAttribute('aria-label', `${row.collapsed ? 'Open' : 'Close'} ${name}`);
-  const kids = folderRows(rows, row.id);
   let text = '';
-  if (!kids.length) text = 'Empty: drag rows here, or press Enter in the name to add one';
-  else if (row.collapsed) {
-    const exprs = kids.filter(isExpr).length;
-    const notes = kids.length - exprs;
-    text = [exprs ? plural(exprs, 'row') : '', notes ? plural(notes, 'note') : ''].filter(Boolean).join(', ');
-  }
+  if (!folderRows(rows, row.id).length) text = 'Empty: drag rows here, or press Enter in the name to add one';
+  else if (row.collapsed) text = folderContentsText(rows, row.id);
   setText(e.summary, text);
   setHidden(e.summary, !text);
   const vis = folderVisibility(rows, row.id);
