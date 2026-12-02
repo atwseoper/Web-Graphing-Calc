@@ -118,6 +118,14 @@
 }
 .secondary-btn:hover { background: var(--surface-2); }
 .confirm-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A destructive answer, e.g. "Delete them too" (D74): red text and outline, readable in both themes. */
+.danger-outline-btn { color: var(--error); border-color: var(--error); }
+.danger-outline-btn:hover { background: var(--error-soft); }
+/* Three answers don't fit side by side on a phone: one under another, full width. */
+@media (max-width: 459px) {
+  .confirm-actions.is-many { flex-direction: column; }
+  .confirm-actions.is-many button { width: 100%; }
+}
 
 /* "Where things work": features against places. Scrolls sideways on narrow phones,
    with the first column kept in view. */

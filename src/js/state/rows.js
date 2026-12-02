@@ -180,13 +180,27 @@ export function insertRow(rows, afterId, row) {
   return normalizeRows([...list.slice(0, at), placed, ...list.slice(at)]);
 }
 
-// Delete row `id`. A folder's rows stay where they are, outside any folder.
-export function deleteRow(rows, id) {
+// Delete row `id`. A folder's rows stay where they are, outside any folder, unless
+// `withRows` is set (D74): then they go too.
+export function deleteRow(rows, id, { withRows = false } = {}) {
   const row = rows.find((r) => r.id === id);
   if (!row) return rows;
+  if (isFolder(row) && withRows) return rows.filter((r) => r.id !== id && parentOf(r) !== id);
   const left = rows.filter((r) => r.id !== id);
   if (!isFolder(row)) return left;
   return left.map((r) => (parentOf(r) === id ? { ...r, folder: 0 } : r));
+}
+
+const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
+
+// What a folder holds, as the list shows it: expressions are "rows" and notes are counted
+// apart. "3 rows, 1 note" for a collapsed folder; `and` joins the two otherwise ("3 rows and
+// 1 note" in the delete dialog, D74). '' for an empty folder.
+export function folderContentsText(rows, folderId, and = ', ') {
+  const kids = folderRows(rows, folderId);
+  const exprs = kids.filter(isExpr).length;
+  const notes = kids.length - exprs;
+  return [exprs ? plural(exprs, 'row') : '', notes ? plural(notes, 'note') : ''].filter(Boolean).join(and);
 }
 
 // A folder's eye: 'shown' when every graph in it is visible, 'hidden' when none is, 'some'

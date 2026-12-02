@@ -161,7 +161,7 @@ function graphPage() {
       ul(
         [b('Note'), ' and ', b('Folder'), ' next to Add expression add a note or a folder at the end of the list. Typing ', h('code', {}, '"'), ' at the start of an empty row turns it into a note.'],
         'A note is plain text (up to 500 characters) for explaining your graphs. It is never worked out, and it isn\'t in the key of a saved image.',
-        ['A folder groups the rows under it. Tap its arrow to close or open it (closed folders still draw their graphs), and its ', b('eye'), ' to hide or show everything in it at once. Deleting a folder keeps its rows.'],
+        ['A folder groups the rows under it. Tap its arrow to close or open it (closed folders still draw their graphs), and its ', b('eye'), ' to hide or show everything in it at once. Deleting a folder that has rows in it asks whether to keep them (they move out of the folder) or delete them too.'],
         ['To move a row, ', b('press and hold'), ' its left-hand end (the dot, number or icon, with the grip dots) and drag it. With a mouse, just drag. A folder moves with everything in it.'],
         'Dropped under an open folder, or among its rows, a row goes into that folder; dragged above or below the folder, it comes out. To put a row straight after a folder rather than in it, close the folder first.',
         ['On a keyboard, ', b('Alt+↑'), ' and ', b('Alt+↓'), ' move the row you are typing in.'],

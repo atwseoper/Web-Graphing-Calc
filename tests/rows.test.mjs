@@ -4,6 +4,7 @@ import { newRow, defaultState, nextColor, PALETTE } from '../src/js/state/defaul
 import {
   normalizeRows, displayRows, moveRow, nudgeRow, dropTarget, slotOf, slotRows, insertRow, deleteRow,
   folderVisibility, toggleFolderHidden, sameForAnalysis, noteFromTyping, blockIds, MAX_NOTE, MAX_FOLDER_NAME,
+  folderContentsText,
 } from '../src/js/state/rows.js';
 import { serialize, deserialize } from '../src/js/state/persist.js';
 import { projectSummary, shiftProjectPositions, openProject, projectJson } from '../src/js/state/share.js';
@@ -139,6 +140,36 @@ test('deleting a folder keeps its rows, outside any folder', () => {
   assert.deepEqual(ids(out), [1, 3, 4, 5, 6, 7]);
   assert.deepEqual(parents(out), [0, 0, 0, 0, 0, 6]);
   assert.deepEqual(ids(deleteRow(sample(), 3)), [1, 2, 4, 5, 6, 7]);
+});
+
+test('deleting a folder with its rows (D74) takes only that folder and its rows', () => {
+  const rows = sample();
+  const out = deleteRow(rows, 2, { withRows: true });
+  assert.deepEqual(ids(out), [1, 5, 6, 7]);
+  assert.deepEqual(parents(out), [0, 0, 0, 6]);
+  assert.deepEqual(ids(deleteRow(rows, 6, { withRows: true })), [1, 2, 3, 4, 5]); // collapsed: its rows go too
+  assert.deepEqual(ids(deleteRow(rows, 3, { withRows: true })), [1, 2, 4, 5, 6, 7]); // not a folder: just the row
+  assert.equal(deleteRow(rows, 99, { withRows: true }), rows); // gone already (e.g. undone while asking)
+  assert.deepEqual(ids(rows), [1, 2, 3, 4, 5, 6, 7]); // the input is left as it was
+});
+
+test("a folder's contents as text, for its summary and the delete dialog", () => {
+  const rows = [...sample(), folder(8, 'Empty'), folder(9, 'N'), note(10, 'a', 9), note(11, 'b', 9)];
+  assert.equal(folderContentsText(rows, 2), '1 row, 1 note');
+  assert.equal(folderContentsText(rows, 2, ' and '), '1 row and 1 note');
+  assert.equal(folderContentsText(rows, 6, ' and '), '1 row');
+  assert.equal(folderContentsText(rows, 9, ' and '), '2 notes');
+  assert.equal(folderContentsText(rows, 8), '');
+  const many = [folder(1, 'F'), expr(2, 'a', 1), expr(3, 'b', 1), expr(4, 'c', 1), note(5, 'n', 1)];
+  assert.equal(folderContentsText(many, 1, ' and '), '3 rows and 1 note');
+});
+
+test('deleting a folder with its rows is one undo step', () => {
+  const h = createHistory();
+  const s0 = { ...defaultState(), rows: sample() };
+  const s1 = { ...s0, rows: deleteRow(s0.rows, 2, { withRows: true }) };
+  h.record(s0, s1, 0);
+  assert.equal(h.undo(s1).rows, s0.rows);
 });
 
 test("a folder's eye hides everything in it, or shows everything", () => {

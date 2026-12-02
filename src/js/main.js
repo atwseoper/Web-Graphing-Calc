@@ -23,6 +23,7 @@ import { decodeShare, openProject, shareValueFromHash, projectSummary } from './
 import { createShareMenu } from './ui/share-menu.js';
 import { showToast } from './ui/toast.js';
 import { createShareConfirm } from './ui/share-confirm.js';
+import { createConfirm } from './ui/confirm.js';
 import { setUpInstall } from './ui/install.js';
 import { setUpOffline } from './ui/offline.js';
 import { createPointDrag } from './ui/point-drag.js';
@@ -82,6 +83,8 @@ $('btn-zoom-out').addEventListener('click', () => graph.zoomBy(1 / 1.5));
 $('btn-home').addEventListener('click', () => graph.home());
 $('btn-fit').addEventListener('click', () => graph.fit());
 
+// Deleting a folder that has rows asks whether to keep them (D74).
+const folderConfirm = createConfirm({ backdrop: $('folder-confirm') });
 const exprList = createExprList({
   listEl: $('expr-list'),
   addBtn: $('btn-add-row'),
@@ -91,6 +94,7 @@ const exprList = createExprList({
   graph,
   secantPlayer,
   cobwebPlayer,
+  confirm: folderConfirm.ask,
 });
 secantPlayer.onChange(() => {
   graph.requestDraw();
@@ -259,6 +263,7 @@ async function openFromHash() {
     return;
   }
   if (seq !== linkSeq) return; // a newer link arrived while this one was decoding
+  folderConfirm.cancel(); // one question at a time: a folder's delete question is cancelled
   if (await shareConfirm.ask(projectSummary(checked.state)) !== 'open') return;
   // Merge with the work as it is now (it may have changed while the dialog was open).
   const r = openProject(store.get(), json);
