@@ -46,8 +46,18 @@ function renderCount(el, length, max) {
   el.classList.toggle('is-full', length >= max);
 }
 
-// Grow a textarea to fit its text.
-function fit(area) {
+// Grow a note to fit its text, when its text or width has changed since it was last fitted.
+// This needs the note on screen: in a hidden tab the textarea has no width and a
+// scrollHeight of 0, and fitting it there shrank it to one line (the list renders before
+// the Graph tab is shown again). So a note that isn't on screen keeps its height, and the
+// list fits its notes again when it comes back on screen (createExprList).
+export function fitNote(e) {
+  const area = e.input;
+  const width = area.clientWidth;
+  if (!width) return; // not on screen: a hidden tab, a closed folder, or not in the page yet
+  const key = `${width}:${area.value}`;
+  if (key === e.fitted) return;
+  e.fitted = key;
   area.style.height = 'auto';
   area.style.height = `${Math.max(area.scrollHeight, 44)}px`;
 }
@@ -59,10 +69,6 @@ export function createNoteEls(row, ctx) {
     autocapitalize: 'sentences', spellcheck: 'true',
   });
   const count = counter();
-  input.addEventListener('input', () => {
-    ctx.updateRow(id, { text: input.value.slice(0, MAX_NOTE) });
-    fit(input);
-  });
   commonKeys(input, { ...ctx, id }, true);
   const li = h('li', { class: 'expr-row note-row', dataset: { id: String(id) } },
     h('div', { class: 'row-left', 'data-drag': '', title: 'Hold and drag to move' },
@@ -72,19 +78,19 @@ export function createNoteEls(row, ctx) {
       h('button', {
         class: 'row-btn', type: 'button', html: ICONS.close, 'aria-label': 'Delete note', onClick: () => ctx.remove(id),
       })));
-  return {
+  const e = {
     kind: 'note', li, input, count, fitted: '',
   };
+  input.addEventListener('input', () => {
+    ctx.updateRow(id, { text: input.value.slice(0, MAX_NOTE) });
+    fitNote(e);
+  });
+  return e;
 }
 
 export function renderNote(e, row) {
   if (e.input.value !== row.text) e.input.value = row.text;
-  // Fit the height when the text or the width could have changed it.
-  const key = `${row.text.length}:${e.li.clientWidth}`;
-  if (key !== e.fitted && e.li.isConnected && !e.li.hidden) {
-    e.fitted = key;
-    fit(e.input);
-  }
+  fitNote(e);
   renderCount(e.count, row.text.length, MAX_NOTE);
 }
 

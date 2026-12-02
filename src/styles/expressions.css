@@ -4,6 +4,8 @@
   margin: 0;
   padding: 0;
 }
+/* Empty, as wide as the list: notes are fitted again when its width changes (expr-list.js). */
+.list-width-probe { height: 0; }
 
 .expr-row {
   --row-color: var(--accent);

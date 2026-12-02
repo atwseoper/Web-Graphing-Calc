@@ -23,7 +23,7 @@ import {
   toggleFolderHidden, noteFromTyping, folderRows, folderContentsText,
 } from '../state/rows.js';
 import {
-  createNoteEls, renderNote, createFolderEls, renderFolder,
+  createNoteEls, renderNote, fitNote, createFolderEls, renderFolder,
 } from './note-folder-rows.js';
 import { createRowDrag } from './row-drag.js';
 
@@ -192,6 +192,22 @@ export function createExprList({
       return rows === s.rows ? s : { ...s, rows };
     }),
   });
+
+  // Notes fit their height to their text, which can only be measured on screen (fitNote).
+  // Fit them again when the list's width changes, which includes the Graph tab being shown
+  // again (its width goes from 0 back to the panel's) and the phone being turned. The width
+  // is watched on an empty element above the list, not on the list itself: the list's height
+  // changes as notes are fitted, and changing a watched element's size from inside its
+  // ResizeObserver makes the browser report a "ResizeObserver loop" error.
+  const widthProbe = h('div', { class: 'list-width-probe', 'aria-hidden': 'true' });
+  listEl.before(widthProbe);
+  let listWidth = -1;
+  new ResizeObserver(([entry]) => {
+    const width = entry.contentRect.width;
+    if (width === listWidth) return;
+    listWidth = width;
+    if (width) for (const e of els.values()) if (e.kind === 'note') fitNote(e);
+  }).observe(widthProbe);
 
   // ---- row elements -------------------------------------------------------------------
   function createRowEls(row) {
