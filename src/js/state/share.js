@@ -6,7 +6,7 @@
 //   …/graphcalc.html#g=z<base64url(deflate-raw(json))>
 // The fragment never reaches a server. Browsers without CompressionStream write
 // `#g=j<base64url(json)>` instead, and every browser can read both.
-import { serialize, deserialize } from './persist.js';
+import { serialize, deserializeWithCuts } from './persist.js';
 import { parse, isDyDx } from '../expr/parser.js';
 import { referencedNames } from '../expr/compile.js';
 import { shiftPositions } from '../expr/lists.js';
@@ -89,7 +89,8 @@ export function projectJson(state, { pretty = false } = {}) {
 // Combine an opened project with the current state: everything comes from the project
 // except the user's own preferences (keypad, list positions) and their Calc history. A
 // project made counting list positions the other way has its positions converted (D61).
-// Returns { state, shifted } (shifted: how many fields had positions converted) or { error }.
+// Returns { state, shifted, cuts } (shifted: how many fields had positions converted; cuts:
+// what was cut to fit the size limits, Phase 12a) or { error }.
 export function openProject(current, json) {
   let raw;
   try {
@@ -107,7 +108,8 @@ export function openProject(current, json) {
         : 'This project was saved in a format this version can’t read.',
     };
   }
-  let p = deserialize(json);
+  const opened = deserializeWithCuts(json);
+  let p = opened.state;
   let shifted = 0;
   const mine = current.settings.listIndex === '0' ? '0' : '1';
   if (p.settings.listIndex !== mine) {
@@ -117,6 +119,7 @@ export function openProject(current, json) {
   }
   return {
     shifted,
+    cuts: opened.cuts,
     state: {
       ...p,
       nextId: Math.max(p.nextId, current.nextId),

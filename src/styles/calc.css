@@ -122,3 +122,8 @@
   font-weight: 600;
   cursor: pointer;
 }
+
+/* The Calc line's character count (Phase 12a), from 1,800 of its 2,000 characters: a line
+   of its own under the input. */
+.calc-entry { flex-wrap: wrap; }
+.calc-count { flex-basis: 100%; margin: -2px 4px 0; }

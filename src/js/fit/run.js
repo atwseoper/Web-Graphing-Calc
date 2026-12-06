@@ -15,13 +15,23 @@ import { fitNonlinear, primaryStart } from './nonlinear.js';
 import { leastSquares } from '../numerics/qr.js';
 import { tQuantile, normalQuantile, chi2Sf } from '../numerics/stats.js';
 import { fitPoints } from '../data/table.js';
+import { newWorkAccount, withWork, workMessage } from '../expr/work.js';
 
 const Z95 = normalQuantile(0.975);
 
 const fail = (message) => ({ error: { message, start: -1, end: -1 } });
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+// Each fit is one round of Σ/Π work (Phase 12a, work.js): a custom model with a Σ is
+// evaluated at every point on every iteration, so running out is an error that says so.
 export function runFit(analysis, set, fit, options = {}) {
+  const acct = newWorkAccount();
+  const result = withWork(acct, () => runFitIn(analysis, set, fit, options));
+  if (acct.exceeded) return fail(workMessage(acct, 'fit'));
+  return result;
+}
+
+function runFitIn(analysis, set, fit, options) {
   const model = buildModel(analysis, fit);
   if (model.empty) return { empty: true };
   if (model.error) return { error: model.error };

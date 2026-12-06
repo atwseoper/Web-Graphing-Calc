@@ -256,6 +256,19 @@
   cursor: pointer;
 }
 .add-row svg { width: 20px; height: 20px; }
+.add-row:disabled, .add-small:disabled { color: var(--text-muted); opacity: 0.5; cursor: default; }
+
+/* Under the add bar from 450 rows, and at the 500-row limit (Phase 12a). */
+.row-limit {
+  margin: 0 14px 10px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+.row-limit.is-full { color: #b35c00; }
+.row-limit.is-full::before { content: "⚠ "; }
+@media (prefers-color-scheme: dark) {
+  .row-limit.is-full { color: #ffa94d; }
+}
 
 /* Chips: small rounded buttons used for sliders, points of interest and choices */
 .chip {

@@ -11,6 +11,7 @@ import { integrate } from '../numerics/integrate.js';
 import { taylor, evalTaylor, TAYLOR_MAX_DEGREE } from './taylor.js';
 import { exactConstant } from './taylor-exact.js';
 import { Rational } from '../numerics/rational.js';
+import { newWorkAccount, withWork } from './work.js';
 
 export const DEFAULT_RIEMANN_N = 10;
 export const DEFAULT_TAYLOR_DEGREE = 3;
@@ -72,7 +73,9 @@ export function taylorOf(row, r, analysis) {
   const key = `${x0}|${n.value}|${x0Exact}`;
   let res = byKey.get(key);
   if (!res) {
-    res = taylor(r.body, analysis, x0, n.value, { x0Exact });
+    // A round of Σ/Π work of its own (Phase 12a): the result is kept, so it mustn't depend
+    // on what else was worked out first. Running out gives reason 'complex'.
+    res = withWork(newWorkAccount(), () => taylor(r.body, analysis, x0, n.value, { x0Exact }));
     byKey.set(key, res);
   }
   const f = res.ok ? (x) => evalTaylor(res.coeffs, x0, x) : null;

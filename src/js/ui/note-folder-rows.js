@@ -3,11 +3,10 @@
 // with buttons to collapse it and to hide or show everything in it.
 import { h, setText, setHidden } from './dom.js';
 import { ICONS } from './icons.js';
+import { createCharCount, renderCharCount } from './char-count.js';
 import {
   MAX_NOTE, MAX_FOLDER_NAME, folderRows, folderVisibility, folderContentsText,
 } from '../state/rows.js';
-
-const COUNT_FROM = 0.9; // show "450 / 500" from 90% of the limit, as other capped fields do (D68)
 
 // Keys shared by notes and folder names. `nav` gets -1 / +1 to move focus, `nudge` -1 / +1
 // to move the row (Alt+↑ / Alt+↓), and `removeEmpty` deletes a row that has been emptied.
@@ -35,17 +34,6 @@ function commonKeys(el, { id, nav, nudge, removeEmpty }, multiline) {
   });
 }
 
-function counter() {
-  return h('div', { class: 'char-count', hidden: true, 'aria-live': 'polite' });
-}
-
-function renderCount(el, length, max) {
-  const show = length >= Math.floor(max * COUNT_FROM);
-  setHidden(el, !show);
-  if (show) setText(el, `${length} / ${max}`);
-  el.classList.toggle('is-full', length >= max);
-}
-
 // Grow a note to fit its text, when its text or width has changed since it was last fitted.
 // This needs the note on screen: in a hidden tab the textarea has no width and a
 // scrollHeight of 0, and fitting it there shrank it to one line (the list renders before
@@ -68,7 +56,7 @@ export function createNoteEls(row, ctx) {
     class: 'note-input', rows: '1', maxlength: String(MAX_NOTE), 'aria-label': 'Note', placeholder: 'Note',
     autocapitalize: 'sentences', spellcheck: 'true',
   });
-  const count = counter();
+  const count = createCharCount();
   commonKeys(input, { ...ctx, id }, true);
   const li = h('li', { class: 'expr-row note-row', dataset: { id: String(id) } },
     h('div', { class: 'row-left', 'data-drag': '', title: 'Hold and drag to move' },
@@ -91,7 +79,7 @@ export function createNoteEls(row, ctx) {
 export function renderNote(e, row) {
   if (e.input.value !== row.text) e.input.value = row.text;
   fitNote(e);
-  renderCount(e.count, row.text.length, MAX_NOTE);
+  renderCharCount(e.count, row.text.length, MAX_NOTE);
 }
 
 export function createFolderEls(row, ctx) {
@@ -116,7 +104,7 @@ export function createFolderEls(row, ctx) {
   });
   commonKeys(input, { ...ctx, id }, false);
   const summary = h('div', { class: 'folder-summary' });
-  const count = counter();
+  const count = createCharCount();
   const eye = h('button', {
     class: 'row-btn folder-eye', type: 'button',
     onClick: () => ctx.toggleHidden(id),
@@ -154,5 +142,5 @@ export function renderFolder(e, row, rows) {
     e.eye.setAttribute('aria-label', vis === 'hidden' ? 'Show everything in this folder' : 'Hide everything in this folder');
     e.eye.setAttribute('aria-pressed', String(vis !== 'hidden'));
   }
-  renderCount(e.count, row.text.length, MAX_FOLDER_NAME);
+  renderCharCount(e.count, row.text.length, MAX_FOLDER_NAME);
 }

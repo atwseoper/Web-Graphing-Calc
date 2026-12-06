@@ -7,6 +7,7 @@
 import { dragPlan, nearestOnPath, solvePair, pairCondition, MAX_CONDITION } from '../expr/drag.js';
 import { sliderRange, snapToStep, valueText } from '../expr/slider.js';
 import { axisX, axisY } from '../plot/viewport.js';
+import { newWorkAccount, withWork } from '../expr/work.js';
 
 function fieldValue(analysis, text) {
   if (!text || !text.trim()) return null;
@@ -110,22 +111,21 @@ export function createPointDrag({ store, getAnalysis, history }) {
     const { plan } = session;
     const { point, scale, at } = inAxes(session.point, view);
     const target = plan.kind === 'axis' ? worldTarget : at(worldTarget);
-    let raw;
-    if (plan.kind === 'axis') {
-      raw = [target[plan.axis]];
-    } else if (plan.kind === 'path') {
-      // Search the range the slider had when the drag began, plus half its width on
-      // each side, so a drag can carry it a little past its ends.
-      const { lo, hi } = session.ranges[0];
-      const w = hi - lo;
-      const v = nearestOnPath(point, lo - w / 2, hi + w / 2, target, scale, { near: session.values[0] });
-      if (v === null) return;
-      raw = [v];
-    } else {
-      raw = solvePair(point, session.values, target, scale);
-      if (!raw) return;
-    }
-    if (!raw.every(Number.isFinite)) return;
+    // Each move is one round of Σ/Π work (Phase 12a): a point that needs more stays put.
+    const work = newWorkAccount();
+    const raw = withWork(work, () => {
+      if (plan.kind === 'axis') return [target[plan.axis]];
+      if (plan.kind === 'path') {
+        // Search the range the slider had when the drag began, plus half its width on
+        // each side, so a drag can carry it a little past its ends.
+        const { lo, hi } = session.ranges[0];
+        const w = hi - lo;
+        const v = nearestOnPath(point, lo - w / 2, hi + w / 2, target, scale, { near: session.values[0] });
+        return v === null ? null : [v];
+      }
+      return solvePair(point, session.values, target, scale);
+    });
+    if (!raw || work.exceeded || !raw.every(Number.isFinite)) return;
 
     const analysis = getAnalysis();
     const state = store.get();

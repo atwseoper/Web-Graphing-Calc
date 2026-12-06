@@ -10,6 +10,7 @@
 // guessed from a decimal.
 import { Rational, rationalRoot, factorialBig } from '../numerics/rational.js';
 import { parse } from './parser.js';
+import { chargeWork } from './work.js';
 
 class Inexact extends Error {}
 
@@ -433,6 +434,7 @@ class ExactEval {
     const lo = Math.round(from[0].toNumber());
     const hi = Math.round(to[0].toNumber());
     if (hi - lo + 1 > MAX_SERIES_TERMS) throw inexact();
+    if (hi >= lo && !chargeWork((hi - lo + 1) * (this.n + 1) ** 2 * 4)) throw inexact(); // work.js, Phase 12a
     const isProd = node.op === 'prod';
     let acc = this.const(isProd ? ONE : ZERO);
     for (let k = lo; k <= hi; k++) {

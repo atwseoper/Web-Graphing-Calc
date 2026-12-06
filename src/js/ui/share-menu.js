@@ -117,7 +117,7 @@ export function createShareMenu({
         open();
         return;
       }
-      onOpen(r.state, `Opened ${file.name}${shiftedNote ? shiftedNote(r) : ''}`);
+      onOpen(r.state, `Opened ${file.name}${shiftedNote ? shiftedNote(r) : ''}`, r);
       close();
     };
     reader.onerror = () => say('Couldn’t read that file.', true);

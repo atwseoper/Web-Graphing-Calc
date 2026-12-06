@@ -10,6 +10,9 @@ import { MAX_POINTS } from '../data/csv.js';
 import {
   normalizeRows, MAX_NOTE, MAX_FOLDER_NAME, ROW_KINDS,
 } from './rows.js';
+import {
+  MAX_FIELD, MAX_ROWS, MAX_FITS_OPENED, MAX_CUSTOM_MODEL, MAX_NAMED_VALUES, MAX_SYSTEM, newCuts,
+} from './limits.js';
 
 export const STORAGE_KEY = 'graphcalc:v1';
 export const AXIS_TYPES = ['linear', 'log'];
@@ -75,16 +78,34 @@ function serializeData(data) {
   };
 }
 
+// Text cut to at most max characters (never between the two halves of an emoji); onCut()
+// is called when anything was cut.
+function capText(v, max, onCut) {
+  const s = str(v);
+  if (s.length <= max) return s;
+  onCut();
+  const end = /[\uD800-\uDBFF]/.test(s[max - 1]) ? max - 1 : max;
+  return s.slice(0, end);
+}
+
 // Parse saved JSON, validating every field and falling back to defaults.
 export function deserialize(json) {
+  return deserializeWithCuts(json).state;
+}
+
+// The same, with a record of what was cut to fit the size limits (Phase 12a, D68): every
+// text field at MAX_FIELD characters, at most MAX_ROWS rows, and the data limits.
+// Returns { state, cuts } (cuts: counts, see limits.js, which cutText puts into words).
+export function deserializeWithCuts(json) {
+  const cuts = newCuts();
   const d = defaultState();
   let raw;
   try {
     raw = JSON.parse(json);
   } catch {
-    return d;
+    return { state: d, cuts };
   }
-  if (!raw || typeof raw !== 'object' || raw.version !== STATE_VERSION) return d;
+  if (!raw || typeof raw !== 'object' || raw.version !== STATE_VERSION) return { state: d, cuts };
 
   const rows = [];
   const seen = new Set();
@@ -92,49 +113,58 @@ export function deserialize(json) {
     for (const r of raw.rows) {
       if (!r || typeof r !== 'object' || !Number.isInteger(r.id) || seen.has(r.id)) continue;
       seen.add(r.id);
+      if (rows.length >= MAX_ROWS) {
+        cuts.rowsLeftOut++;
+        continue;
+      }
       const kind = oneOf(r.kind, ROW_KINDS, 'expr');
       const color = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : PALETTE[rows.length % PALETTE.length];
       const folder = Number.isInteger(r.folder) && r.folder > 0 ? r.folder : 0;
       if (kind !== 'expr') {
         // Notes and folders are plain text (D72), capped at their lengths, with no colour.
-        const row = newRow(r.id, '', str(r.text).slice(0, kind === 'note' ? MAX_NOTE : MAX_FOLDER_NAME), kind);
+        const text = kind === 'note'
+          ? capText(r.text, MAX_NOTE, () => { cuts.notesShortened++; })
+          : capText(r.text, MAX_FOLDER_NAME, () => { cuts.folderNamesShortened++; });
+        const row = newRow(r.id, '', text, kind);
         if (kind === 'note') row.folder = folder;
         else row.collapsed = bool(r.collapsed);
         rows.push(row);
         continue;
       }
-      const row = newRow(r.id, color, str(r.text));
+      let shortened = false;
+      const field = (v) => capText(v, MAX_FIELD, () => { shortened = true; });
+      const row = newRow(r.id, color, field(r.text));
       row.folder = folder;
       row.hidden = bool(r.hidden);
-      row.domainMin = str(r.domainMin);
-      row.domainMax = str(r.domainMax);
+      row.domainMin = field(r.domainMin);
+      row.domainMax = field(r.domainMax);
       row.showTable = bool(r.showTable);
-      row.tableStart = str(r.tableStart);
-      row.tableStep = str(r.tableStep);
-      row.sliderMin = str(r.sliderMin);
-      row.sliderMax = str(r.sliderMax);
-      row.sliderStep = str(r.sliderStep);
+      row.tableStart = field(r.tableStart);
+      row.tableStep = field(r.tableStep);
+      row.sliderMin = field(r.sliderMin);
+      row.sliderMax = field(r.sliderMax);
+      row.sliderStep = field(r.sliderStep);
       row.showAnalysis = bool(r.showAnalysis);
       row.showDeriv = bool(r.showDeriv);
-      row.atX = str(r.atX);
-      row.intFrom = str(r.intFrom);
-      row.intTo = str(r.intTo);
+      row.atX = field(r.atX);
+      row.intFrom = field(r.intFrom);
+      row.intTo = field(r.intTo);
       row.riemann = RIEMANN_METHODS.includes(r.riemann) ? r.riemann : '';
-      row.riemannN = str(r.riemannN);
+      row.riemannN = field(r.riemannN);
       row.taylor = bool(r.taylor);
-      row.taylorN = str(r.taylorN);
-      row.taylorAt = str(r.taylorAt);
+      row.taylorN = field(r.taylorN);
+      row.taylorAt = field(r.taylorAt);
       row.secant = bool(r.secant);
-      row.secantH = str(r.secantH);
+      row.secantH = field(r.secantH);
       row.sequence = bool(r.sequence);
       row.cobweb = bool(r.cobweb);
-      row.cobwebN = str(r.cobwebN);
+      row.cobwebN = field(r.cobwebN);
       if (Array.isArray(r.odePoints)) {
-        row.odePoints = r.odePoints
-          .filter((p) => Array.isArray(p) && num(p[0]) !== null && num(p[1]) !== null)
-          .slice(0, MAX_ODE_POINTS)
-          .map((p) => [p[0], p[1]]);
+        const points = r.odePoints.filter((p) => Array.isArray(p) && num(p[0]) !== null && num(p[1]) !== null);
+        cuts.odePointsLeftOut += Math.max(0, points.length - MAX_ODE_POINTS);
+        row.odePoints = points.slice(0, MAX_ODE_POINTS).map((p) => [p[0], p[1]]);
       }
+      if (shortened) cuts.rowsShortened++;
       rows.push(row);
     }
   }
@@ -154,17 +184,20 @@ export function deserialize(json) {
   const history = Array.isArray(raw.calc && raw.calc.history)
     ? raw.calc.history
       .filter((h) => h && typeof h.input === 'string')
+      .slice(-MAX_HISTORY)
       .map((h) => {
-        const entry = { input: h.input, output: str(h.output), value: num(h.value), error: bool(h.error) };
+        let shortened = false;
+        const field = (v, max = MAX_FIELD) => capText(v, max, () => { shortened = true; });
+        const entry = { input: field(h.input), output: field(h.output), value: num(h.value), error: bool(h.error) };
         if (Array.isArray(h.list) && h.list.length <= MAX_SAVED_LIST) entry.list = h.list.map((v) => (typeof v === 'number' ? v : NaN));
-        if (typeof h.note === 'string' && h.note) entry.note = h.note.slice(0, 300);
+        if (typeof h.note === 'string' && h.note) entry.note = field(h.note, 300);
         if (Number.isInteger(h.count) && h.count >= 0) entry.count = h.count;
+        if (shortened) cuts.historyShortened++;
         return entry;
       })
-      .slice(-MAX_HISTORY)
     : [];
 
-  return {
+  const state = {
     version: STATE_VERSION,
     nextId: Math.max(Number.isInteger(raw.nextId) ? raw.nextId : 0, maxId + 1),
     rows: rows.length ? normalizeRows(rows) : d.rows,
@@ -180,16 +213,35 @@ export function deserialize(json) {
       listIndex: oneOf(s.listIndex, ['1', '0'], '1'),
     },
     calc: { history },
-    solve: deserializeSolve(raw.solve),
-    data: deserializeData(raw.data),
+    solve: deserializeSolve(raw.solve, cuts),
+    data: deserializeData(raw.data, cuts),
     ui: { tab: oneOf(raw.ui && raw.ui.tab, ['graph', 'solve', 'data', 'calc'], 'graph') },
   };
+  return { state, cuts };
+}
+
+// Named values ({ a: '2' }): at most MAX_NAMED_VALUES of them, each at most MAX_FIELD
+// characters, names of at most 8. onCut() is called when anything was cut.
+function namedValues(raw, onCut) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  let n = 0;
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v !== 'string' || k.length > 8) continue;
+    if (n >= MAX_NAMED_VALUES) {
+      onCut();
+      break;
+    }
+    out[k] = capText(v, MAX_FIELD, onCut);
+    n++;
+  }
+  return out;
 }
 
 const COLOR = /^#[0-9a-f]{6}$/i;
 const cell = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
-function deserializeData(raw) {
+function deserializeData(raw, cuts) {
   const d = defaultData();
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.sets)) return d;
   const ids = new Set();
@@ -201,11 +253,16 @@ function deserializeData(raw) {
     return id;
   };
   const sets = [];
-  for (const r of raw.sets.slice(0, MAX_SETS)) {
+  for (const r of raw.sets) {
     if (!r || typeof r !== 'object' || !Array.isArray(r.points)) continue;
+    if (sets.length >= MAX_SETS) {
+      cuts.setsLeftOut++;
+      continue;
+    }
     const id = takeId(r.id);
     if (id === null) continue;
     const points = [];
+    cuts.pointsLeftOut += Math.max(0, r.points.length - MAX_POINTS);
     for (const p of r.points.slice(0, MAX_POINTS)) {
       if (!Array.isArray(p)) continue;
       const s = cell(p[2]);
@@ -213,18 +270,20 @@ function deserializeData(raw) {
     }
     const fits = [];
     if (Array.isArray(r.fits)) {
-      for (const f of r.fits.slice(0, 20)) {
+      cuts.fitsLeftOut += Math.max(0, r.fits.length - MAX_FITS_OPENED);
+      for (const f of r.fits.slice(0, MAX_FITS_OPENED)) {
         if (!f || typeof f !== 'object') continue;
         const fid = takeId(f.id);
         if (fid === null || !FIT_MODELS.includes(f.model)) continue;
-        const start = {};
-        if (f.start && typeof f.start === 'object') {
-          for (const [k, v] of Object.entries(f.start)) if (typeof v === 'string' && k.length <= 8) start[k] = v;
-        }
+        let shortened = false;
+        const onCut = () => { shortened = true; };
+        const start = namedValues(f.start, onCut);
+        const custom = capText(f.custom, MAX_CUSTOM_MODEL, onCut);
+        if (shortened) cuts.fitsShortened++;
         fits.push(newFit(fid, COLOR.test(f.color) ? f.color : PALETTE[fits.length % PALETTE.length], f.model, {
           hidden: bool(f.hidden),
           degree: Number.isInteger(f.degree) && f.degree >= 2 && f.degree <= 6 ? f.degree : 2,
-          custom: str(f.custom).slice(0, 500),
+          custom,
           start,
           weighted: bool(f.weighted, true),
           bands: oneOf(f.bands, ['none', 'conf', 'both'], 'none'),
@@ -232,11 +291,17 @@ function deserializeData(raw) {
         }));
       }
     }
-    sets.push(newDataSet(id, COLOR.test(r.color) ? r.color : PALETTE[sets.length % PALETTE.length], str(r.name).slice(0, 60) || `Data ${id}`, points, {
+    let renamed = false;
+    const name = (v, max, fallback) => capText(typeof v === 'string' ? v : fallback, max, () => { renamed = true; });
+    const setName = name(r.name, 60, '') || `Data ${id}`;
+    const xName = name(r.xName, 40, 'x') || 'x';
+    const yName = name(r.yName, 40, 'y') || 'y';
+    if (renamed) cuts.namesShortened++;
+    sets.push(newDataSet(id, COLOR.test(r.color) ? r.color : PALETTE[sets.length % PALETTE.length], setName, points, {
       hidden: bool(r.hidden),
       decimal: oneOf(r.decimal, ['point', 'comma'], 'point'),
-      xName: str(r.xName, 'x').slice(0, 40) || 'x',
-      yName: str(r.yName, 'y').slice(0, 40) || 'y',
+      xName,
+      yName,
       hasSigma: bool(r.hasSigma),
       display: oneOf(r.display, DISPLAY_MODES, 'scatter'),
       histColumn: oneOf(r.histColumn, ['x', 'y'], 'x'),
@@ -248,32 +313,43 @@ function deserializeData(raw) {
   return { sets, nextId: Math.max(Number.isInteger(raw.nextId) ? raw.nextId : 1, maxId + 1), active };
 }
 
-function deserializeSolve(raw) {
+function deserializeSolve(raw, cuts) {
   const d = defaultSolve();
   if (!raw || typeof raw !== 'object') return d;
-  const given = {};
-  if (raw.given && typeof raw.given === 'object') {
-    for (const [k, v] of Object.entries(raw.given)) if (typeof v === 'string' && k.length <= 8) given[k] = v;
+  const onCut = () => { cuts.solveShortened = 1; };
+  const field = (v) => capText(v, MAX_FIELD, onCut);
+  const given = namedValues(raw.given, onCut);
+  let system = d.system;
+  if (Array.isArray(raw.system)) {
+    const all = raw.system.filter((t) => typeof t === 'string');
+    if (all.length > MAX_SYSTEM) onCut();
+    system = all.slice(0, MAX_SYSTEM).map(field);
+    if (!system.length) system = d.system;
   }
-  const system = Array.isArray(raw.system) ? raw.system.filter((t) => typeof t === 'string').slice(0, 12) : d.system;
   return {
     mode: oneOf(raw.mode, ['equation', 'polynomial', 'system'], 'equation'),
-    equation: str(raw.equation),
-    solveFor: str(raw.solveFor),
+    equation: field(raw.equation),
+    solveFor: field(raw.solveFor),
     given,
-    from: str(raw.from),
-    to: str(raw.to),
-    polynomial: str(raw.polynomial),
-    system: system.length ? system : d.system,
+    from: field(raw.from),
+    to: field(raw.to),
+    polynomial: field(raw.polynomial),
+    system,
   };
 }
 
 export function load(storage) {
+  return loadWithCuts(storage).state;
+}
+
+// The saved work, with what was cut to fit the size limits ({ state, cuts }): work saved
+// before Phase 12 can be over them.
+export function loadWithCuts(storage) {
   try {
     const json = storage.getItem(STORAGE_KEY);
-    return json ? deserialize(json) : defaultState();
+    return json ? deserializeWithCuts(json) : { state: defaultState(), cuts: newCuts() };
   } catch {
-    return defaultState();
+    return { state: defaultState(), cuts: newCuts() };
   }
 }
 

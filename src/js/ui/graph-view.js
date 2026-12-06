@@ -9,6 +9,9 @@
 // (Phase 9a); each curve can be traced, and is labelled with its list element.
 // Sequences, and rows with "Plot as sequence", are points at whole numbers; a first-order
 // recurrence can show a cobweb diagram instead (Phase 9b).
+// Everything drawn for one row in one frame is one round of Σ/Π work (Phase 12a,
+// expr/work.js): a row that runs out is not drawn at all, rather than half drawn, and
+// workWarning(rowId) says why, for the list.
 import {
   createViewport, toScreen, toWorld, worldBounds, zoomAt, panBy, homeViewport, resizeViewport,
   screenX, screenY, axisX, axisY, fromAxisX, axisRange, pxPerUnitX, pxPerUnitY, slopeInAxes, setAxes, axisFit,
@@ -30,6 +33,9 @@ import { contour, regionRects, snapToCurve } from '../plot/implicit.js';
 import { solutionThrough } from '../numerics/ode.js';
 import { riemannOf, taylorOf, secantOf } from '../expr/calculus.js';
 import { cobwebPath, cobwebSteps } from '../numerics/cobweb.js';
+import {
+  newWorkAccount, withWork, workExceeded, workMessage,
+} from '../expr/work.js';
 
 const PLOTTABLE = new Set(['cartesian', 'cartesian-x', 'polar', 'parametric', 'point', 'function', 'implicit', 'inequality', 'slope', 'family', 'points', 'sequence']);
 const REGION_ALPHA = 0.16;
@@ -104,6 +110,11 @@ export function createGraphView({
   let interacting = false;
   let wheelTimer = 0;
   const poiCache = { analysis: null, map: new Map() };
+  // Rows that ran out of Σ/Π work in the last frame drawn on screen (Phase 12a): what to
+  // tell the user, and which weren't drawn (noteWork).
+  let workWarnings = new Map(); // row id -> message
+  let ranOut = new Set(); // ids of rows that ran out, so weren't drawn
+  const workListeners = new Set();
   const listeners = new Set();
 
   const coarse = window.matchMedia('(pointer: coarse)');
@@ -242,13 +253,32 @@ export function createGraphView({
       if (!row.hidden && isPlottable(r)) visible.push({ row, r });
     });
 
+    // One round of Σ/Π work per row (Phase 12a). The curves are worked out first, so a
+    // row that runs out there draws nothing at all; later layers are skipped once a row
+    // has run out, and check before drawing what they worked out.
+    const work = new Map();
+    const accountOf = (id) => {
+      if (!work.has(id)) work.set(id, newWorkAccount());
+      return work.get(id);
+    };
+    const within = (id, fn) => withWork(accountOf(id), fn);
+    const spent = (id) => accountOf(id).exceeded;
+    const sampled = new Map(); // row id -> lines (a family: lines per member)
+    for (const { row, r } of visible) {
+      if (r.kind === 'inequality' || r.kind === 'slope' || r.kind === 'points') continue;
+      const lines = within(row.id, () => (r.kind === 'family' ? r.members.map((m) => sampleRow(m, angleFactor)) : sampleRow(r, angleFactor)));
+      sampled.set(row.id, spent(row.id) ? null : lines);
+    }
+
     // Shaded integrals and polar areas go underneath the curves.
-    for (const { row, r } of visible) if (row.showAnalysis) drawShading(row, r, analysis, angleFactor);
+    for (const { row, r } of visible) {
+      if (row.showAnalysis && !spent(row.id)) within(row.id, () => drawShading(row, r, analysis, angleFactor));
+    }
 
     // Shaded inequalities and slope fields go under the curves too.
     for (const { row, r } of visible) {
-      if (r.kind === 'inequality') drawInequality(row, r);
-      else if (r.kind === 'slope') drawSlopeField(row, r);
+      if (r.kind === 'inequality') within(row.id, () => drawInequality(row, r));
+      else if (r.kind === 'slope') within(row.id, () => drawSlopeField(row, r));
     }
 
     curves = [];
@@ -256,15 +286,16 @@ export function createGraphView({
     const handles = [];
     for (const { row, r } of visible) {
       if (r.kind === 'inequality' || r.kind === 'slope') continue;
-      if (r.kind === 'family') {
-        drawFamily(row, r, angleFactor);
-        continue;
-      }
       if (r.kind === 'points') {
         drawListPoints(row, r);
         continue;
       }
-      const lines = sampleRow(r, angleFactor);
+      const lines = sampled.get(row.id);
+      if (!lines) continue; // ran out of Σ/Π work: not drawn (the list says why)
+      if (r.kind === 'family') {
+        drawFamily(row, r, lines);
+        continue;
+      }
       curves.push({ rowId: row.id, kind: r.kind, color: row.color, lines, result: r });
       if (r.kind === 'point') {
         if (!lines.length) continue;
@@ -277,13 +308,13 @@ export function createGraphView({
         }
       } else if (r.kind === 'sequence' && row.cobweb && r.cobweb) {
         curves[curves.length - 1].lines = []; // the terms aren't drawn, so they can't be traced
-        drawCobweb(row, r, analysis);
+        within(row.id, () => drawCobweb(row, r, analysis));
       } else if (r.asSequence) {
         drawSequenceDots(lines, row.color);
       } else if (r.discrete) {
         drawStems(lines, row.color);
       } else if (sweeps.has(row.id) && (r.kind === 'polar' || r.kind === 'parametric')) {
-        drawSweep(row, r, lines, sweeps.get(row.id).frac, angleFactor);
+        within(row.id, () => drawSweep(row, r, lines, sweeps.get(row.id).frac, angleFactor));
       } else {
         drawLines(ctx, lines, row.color);
       }
@@ -292,28 +323,47 @@ export function createGraphView({
     drawFits();
     drawData(state);
 
-    for (const { row, r } of visible) if (row.showAnalysis && isFunctionOfX(r)) drawOverlays(row, r, analysis);
+    for (const { row, r } of visible) {
+      if (row.showAnalysis && isFunctionOfX(r) && !spent(row.id)) within(row.id, () => drawOverlays(row, r, analysis));
+    }
 
     if (polarGrid) drawPolarLabels(ctx, vp, colors, analysis.angle);
     else drawCartesianLabels(ctx, vp, colors);
 
-    drawPointsOfInterest(visible);
+    drawPointsOfInterest(visible, within, spent);
     for (const hd of handles) {
       drawHandle(ctx, hd.sx, hd.sy, hd.color, colors, gesture && gesture.type === 'point' && gesture.rowId === hd.rowId);
       drawnHandles.push(hd);
     }
-    drawTrace(analysis);
+    drawTrace(analysis); // one point: bounded by the work budget of each Σ on its own
     drawSelectedPoi();
+    if (renderScale === 0) noteWork(visible, work);
+  }
+
+  // The rows that ran out of Σ/Π work in the last frame drawn on screen, or had a Σ over
+  // its term limit, with what to tell the user; listeners hear when that changes.
+  function noteWork(visible, work) {
+    const next = new Map();
+    ranOut = new Set();
+    for (const { row } of visible) {
+      const acct = work.get(row.id);
+      const msg = workMessage(acct, 'draw');
+      if (msg) next.set(row.id, msg);
+      if (acct && acct.exceeded) ranOut.add(row.id);
+    }
+    const same = next.size === workWarnings.size && [...next].every(([id, m]) => workWarnings.get(id) === m);
+    workWarnings = next;
+    if (!same) for (const fn of workListeners) fn();
   }
 
   // ---- lists (Phase 9a) ---------------------------------------------------------------------
   // One curve per element, each traceable on its own (rowId "id#k") and labelled with its
   // element (a = 2).
-  function drawFamily(row, r, angleFactor) {
+  function drawFamily(row, r, linesOf) {
     const n = r.members.length;
     r.members.forEach((m, k) => {
       const color = familyShade(row.color, k, n);
-      const lines = sampleRow(m, angleFactor);
+      const lines = linesOf[k];
       curves.push({ rowId: `${row.id}#${k}`, kind: m.kind, color, lines, result: m, label: r.labels[k] });
       if (m.discrete) drawStems(lines, color);
       else drawLines(ctx, lines, color);
@@ -384,14 +434,14 @@ export function createGraphView({
   function drawCobweb(row, r, analysis) {
     const { g, u0 } = r.cobweb;
     const lines = sampleCartesian(g, vp);
+    const wanted = cobwebSteps(fieldValue(analysis, row.cobwebN));
+    const playing = cobwebPlayer ? cobwebPlayer.value(row.id) : null;
+    const path = wanted.error ? null : cobwebPath(g, u0, playing ?? wanted.steps);
+    if (workExceeded()) return; // ran out of Σ/Π work (Phase 12a): the list says so
     drawLines(ctx, lines, row.color, 2.5);
     curves.push({ rowId: `${row.id}#g`, kind: 'cartesian', color: row.color, lines, result: { kind: 'cartesian', f: g } });
     drawLines(ctx, sampleCartesian((x) => x, vp), colors.label, 1.5, { dash: [6, 5], alpha: 0.75 });
-    const wanted = cobwebSteps(fieldValue(analysis, row.cobwebN));
-    if (wanted.error) return;
-    const playing = cobwebPlayer ? cobwebPlayer.value(row.id) : null;
-    const steps = playing ?? wanted.steps;
-    const path = cobwebPath(g, u0, steps);
+    if (!path) return;
     const xs = [];
     const ys = [];
     for (let k = 0; k < path.xs.length; k++) {
@@ -441,7 +491,7 @@ export function createGraphView({
     const c = memoCache.get(fn);
     if (c && c.vp === vp && c.cell === cell && c.kind === kind && renderScale === 0) return c.value;
     const value = compute();
-    if (renderScale === 0) memoCache.set(fn, { vp, cell, kind, value });
+    if (renderScale === 0 && !workExceeded()) memoCache.set(fn, { vp, cell, kind, value });
     return value;
   }
 
@@ -456,6 +506,7 @@ export function createGraphView({
       const logged = r.form === 'y' ? vp.logY : vp.logX;
       const f = logged ? (v) => { const w = r.f(v); return w <= 0 ? Number.MIN_VALUE : w; } : r.f;
       const lines = r.form === 'y' ? sampleCartesian(f, vp) : sampleCartesianX(f, vp);
+      if (workExceeded()) return;
       ctx.save();
       ctx.fillStyle = color;
       ctx.globalAlpha = REGION_ALPHA;
@@ -486,6 +537,11 @@ export function createGraphView({
     // where the other comparisons hold.
     const cell = interacting ? 8 : 4;
     const rects = memo(r.test, 'r', () => regionRects(r.test, vp, { cell }));
+    const edges = r.edges.map((edge, k) => {
+      const keep = r.edges.length > 1 ? (x, y) => r.testExcept(k, x, y) : null;
+      return memo(edge.F, 'c', () => contour(edge.F, vp, { cell, keep }));
+    });
+    if (workExceeded()) return;
     ctx.save();
     ctx.fillStyle = color;
     ctx.globalAlpha = REGION_ALPHA;
@@ -494,9 +550,7 @@ export function createGraphView({
     ctx.fill();
     ctx.restore();
     r.edges.forEach((edge, k) => {
-      const keep = r.edges.length > 1 ? (x, y) => r.testExcept(k, x, y) : null;
-      const lines = memo(edge.F, 'c', () => contour(edge.F, vp, { cell, keep }));
-      drawLines(ctx, lines, color, 2.5, { dash: edge.strict ? STRICT_DASH : null });
+      drawLines(ctx, edges[k], color, 2.5, { dash: edge.strict ? STRICT_DASH : null });
     });
   }
 
@@ -532,8 +586,9 @@ export function createGraphView({
         ctx.lineTo(sx + ux, sy + uy);
       }
     }
-    ctx.stroke();
+    if (!workExceeded()) ctx.stroke(); // ran out of Σ/Π work (Phase 12a): not drawn
     ctx.restore();
+    if (workExceeded()) return;
 
     // Solution curves through the row's starting points, integrated in axis
     // coordinates (dv/du; the same as dy/dx on linear axes), so the steps are even on
@@ -547,6 +602,7 @@ export function createGraphView({
       const p = solutionThrough(g, a0, b0, u0, u1, {
         steps: interacting ? 300 : 900, yMin: v0 - h, yMax: v1 + h, maxJump: 40 / vp.scaleY,
       });
+      if (workExceeded()) return;
       const xs = [];
       const ys = [];
       for (let i = 0; i < p.x.length; i++) {
@@ -591,13 +647,15 @@ export function createGraphView({
   function drawSweep(row, r, lines, frac, angleFactor) {
     const { min, max } = r.domain;
     const p = min + frac * (max - min);
-    drawLines(ctx, lines, row.color, 2.5, { alpha: 0.18 });
+    let part = [];
     if (frac > 0) {
-      const part = r.kind === 'polar'
+      part = r.kind === 'polar'
         ? samplePolar(r.f, min, p, vp, angleFactor)
         : sampleParametric(r.fx, r.fy, min, p, vp);
-      drawLines(ctx, part, row.color);
     }
+    if (workExceeded()) return; // ran out of Σ/Π work (Phase 12a)
+    drawLines(ctx, lines, row.color, 2.5, { alpha: 0.18 });
+    drawLines(ctx, part, row.color);
     let wx;
     let wy;
     if (r.kind === 'polar') {
@@ -624,8 +682,12 @@ export function createGraphView({
   // and prediction bands (dashed) when asked for.
   function drawFits() {
     for (const { fit, result } of getFits()) {
-      if (fit.bands !== 'none' && result.meanVar && Number.isFinite(result.q)) drawBands(fit, result);
-      const lines = sampleCartesian(result.f, vp);
+      // A round of Σ/Π work each (a custom model can hold a Σ, Phase 12a): one that runs
+      // out isn't drawn.
+      const acct = newWorkAccount();
+      const lines = withWork(acct, () => sampleCartesian(result.f, vp));
+      if (acct.exceeded) continue;
+      if (fit.bands !== 'none' && result.meanVar && Number.isFinite(result.q)) withWork(acct, () => drawBands(fit, result));
       drawLines(ctx, lines, fit.color, 2.5);
       curves.push({ rowId: `fit:${fit.id}`, kind: 'cartesian', color: fit.color, lines, result: { kind: 'cartesian', f: result.f } });
     }
@@ -833,7 +895,7 @@ export function createGraphView({
       const lo = Math.min(a, b);
       const hi = Math.max(a, b);
       const pts = stemPoints(r.f).filter((p) => p.t[0] >= lo - 1e-9 && p.t[0] <= hi + 1e-9);
-      if (!pts.length) return;
+      if (!pts.length || workExceeded()) return;
       const step = Math.abs(screenX(vp, pts[0].t[0] + 1) - screenX(vp, pts[0].t[0]));
       const w = Math.max(2, Math.min(step * 0.7, 18));
       const base = baselineY();
@@ -850,7 +912,7 @@ export function createGraphView({
       // A Riemann sum replaces the smooth shading with its rectangles (Phase 6b).
       const rs = row.riemann ? riemannOf(row, r, analysis) : null;
       if (rs && rs.res && rs.res.ok) {
-        drawRiemann(rs, row.color);
+        if (!workExceeded()) drawRiemann(rs, row.color);
         return;
       }
       if (a === null || b === null || a === b) return;
@@ -864,6 +926,7 @@ export function createGraphView({
       const fy = vp.logY ? (x) => { const y = r.f(x); return y <= 0 ? Number.MIN_VALUE : y; } : r.f;
       const width = Math.abs(screenX(vp, hi) - screenX(vp, lo));
       const lines = sampleXRange(fy, lo, hi, vp, { initial: Math.max(20, (Number.isFinite(width) ? width : vp.width) / 3), maxDepth: 5 });
+      if (workExceeded()) return;
       fillToBaseline(ctx, lines, baselineY(), row.color, 0.2);
     } else if (r.kind === 'polar') {
       if (vp.logX || vp.logY) return; // polar areas are swept from the origin
@@ -871,6 +934,7 @@ export function createGraphView({
       const to = b ?? r.domain.max;
       if (!(to > from)) return;
       const lines = samplePolar(r.f, from, to, vp, angleFactor);
+      if (workExceeded()) return;
       const [ox, oy] = toScreen(vp, 0, 0);
       fillFan(ctx, lines, ox, oy, row.color, 0.18);
     }
@@ -943,7 +1007,9 @@ export function createGraphView({
   function drawCalculus(row, r, analysis) {
     const tp = row.taylor ? taylorOf(row, r, analysis) : null;
     if (tp && tp.f) {
-      drawLines(ctx, sampleCartesian(tp.f, vp), row.color, 2.25, { dash: [11, 6], alpha: 0.95 });
+      const lines = sampleCartesian(tp.f, vp);
+      if (workExceeded()) return;
+      drawLines(ctx, lines, row.color, 2.25, { dash: [11, 6], alpha: 0.95 });
       const y0 = r.f(tp.x0);
       if (Number.isFinite(y0)) {
         const [sx, sy] = toScreen(vp, tp.x0, y0);
@@ -966,7 +1032,9 @@ export function createGraphView({
     drawCalculus(row, r, analysis);
     const d = row.showDeriv || row.atX ? r.derivative() : null;
     if (row.showDeriv && d) {
-      drawLines(ctx, sampleCartesian(d.f, vp), row.color, 2, { dash: [7, 6], alpha: 0.85 });
+      const lines = sampleCartesian(d.f, vp);
+      if (workExceeded()) return;
+      drawLines(ctx, lines, row.color, 2, { dash: [7, 6], alpha: 0.85 });
     }
     const a = fieldValue(analysis, row.atX);
     if (a === null) return;
@@ -1011,14 +1079,17 @@ export function createGraphView({
     } else {
       value = pointsOfInterest({ f: r.f, df: d ? d.f : undefined }, xMin, xMax, { others, samples });
     }
+    if (workExceeded()) return []; // ran out of Σ/Π work: none, and nothing kept
     poiCache.map.set(rowId, { key, value });
     return value;
   }
 
+  // The other curves, for intersections. A curve that ran out of Σ/Π work isn't drawn, so it
+  // has no intersections either (and working it out again would use up this row's work).
   function othersFor(rowId, visible) {
     const out = [];
     for (const { row, r } of visible) {
-      if (row.id === rowId || !isFunctionOfX(r)) continue;
+      if (row.id === rowId || !isFunctionOfX(r) || ranOut.has(row.id)) continue;
       const d = r.derivative ? r.derivative() : null;
       out.push({ id: row.id, f: r.f, df: d ? d.f : undefined });
     }
@@ -1045,15 +1116,15 @@ export function createGraphView({
     return out;
   }
 
-  function drawPointsOfInterest(visible) {
+  function drawPointsOfInterest(visible, within, spent) {
     drawnPois = [];
     const ids = new Set();
     if (selectedId !== null) ids.add(selectedId);
     for (const { row, r } of visible) if (row.showAnalysis && isFunctionOfX(r)) ids.add(row.id);
     for (const { row, r } of visible) {
-      if (!ids.has(row.id) || !isFunctionOfX(r)) continue;
+      if (!ids.has(row.id) || !isFunctionOfX(r) || spent(row.id)) continue;
       const others = row.id === selectedId ? othersFor(row.id, visible) : [];
-      const pois = computePois(row.id, r, others, !interacting);
+      const pois = within(row.id, () => computePois(row.id, r, others, !interacting));
       if (!pois) continue;
       for (const p of mergePois(pois)) {
         const label = labelFor(p.kinds, p.x, p.y);
@@ -1690,5 +1761,7 @@ export function createGraphView({
     onSweepChange: (fn) => sweepListeners.add(fn), home, fit, frameX, frameBounds, select, pointsFor, showPoint,
     onViewChange: (fn) => listeners.add(fn),
     isCoarse: () => coarse.matches,
+    workWarning: (rowId) => workWarnings.get(rowId) || '',
+    onWorkWarnings: (fn) => workListeners.add(fn),
   };
 }

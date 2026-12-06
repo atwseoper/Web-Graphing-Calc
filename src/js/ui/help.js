@@ -92,6 +92,7 @@ function graphPage() {
         ex('3 + 4·2', 'a calculation: the answer appears under the row'),
       ),
       p('If a row uses a letter that isn\'t defined yet, buttons appear to add a slider for it.'),
+      p('Limits keep the page quick: a row holds up to 2,000 characters and nests up to 200 levels deep, and a project holds up to 500 rows. A Σ or Π works out at most 1,000,000 terms, and drawing or working out one row at most 5 million in all; a row that needs more says so.'),
       p('Under a row with powers, fractions, roots or Σ, the expression is shown as it would be written by hand, so you can check how it was read: 1/2x is ½·x. Settings can hide this.'),
     ),
     section('Lists',
