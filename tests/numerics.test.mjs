@@ -143,9 +143,9 @@ test('integrate: review cases (11a) – narrow peaks, single bad points, endpoin
   const sqrt0 = integrate((x) => 1 / Math.sqrt(x), 0, 1);
   assert.ok(sqrt0.ok && !sqrt0.message && close(sqrt0.value, 2, 1e-13), String(sqrt0.value));
   // Near 1, x can only get within 1e−16 of the end, so part of the area is out of reach:
-  // it must not be reported as fine.
+  // it was flagged; now f is modelled near the end (15b), and the answer is right.
   const far = integrate((x) => (1 - x) ** -0.9, 0, 1);
-  assert.ok(far.message, 'flagged');
+  assert.ok(far.ok && !far.message && close(far.value, 10, 1e-12), JSON.stringify(far));
   // Real gaps and divergence still say so.
   assert.match(integrate((x) => 1 / (x * x), -1, 1).message, /goes to infinity near x = 0/);
   assert.equal(integrate((x) => Math.log(x), -1, 1).ok, false);
@@ -329,3 +329,37 @@ test('polyRoots: repeated roots with others close by, and how far roots can be o
   // Well-separated roots are not sensitive.
   assert.ok(polyRoots([-6, 11, -6, 1]).roots.every((z) => z.uncertainty < 1e-12));
 });
+
+test('integrate: narrow features, singularities away from 0, and the error allowed (15b)', () => {
+  // Decays and peaks the scan misses: found by probes towards the ends and 0.
+  const decay = integrate((x) => Math.exp(-x), 0, 1e6);
+  assert.ok(decay.ok && !decay.message && close(decay.value, 1, 1e-12), JSON.stringify(decay)); // was 3.7·10⁻⁵⁶
+  const gauss = integrate((x) => Math.exp(-x * x), -1e6, 1e6);
+  assert.ok(gauss.ok && !gauss.message && close(gauss.value, Math.sqrt(Math.PI), 1e-12), JSON.stringify(gauss)); // was 10⁻¹¹⁹
+  // A Lorentzian narrower than the scan's steps, between them: its tail shows in the scan,
+  // and the peak is searched for.
+  const c = 123.456789;
+  const lor = integrate((x) => 1 / (1 + ((x - c) / 1e-4) ** 2), -1000, 1000);
+  const lorExact = 1e-4 * (Math.atan((1000 - c) / 1e-4) + Math.atan((1000 + c) / 1e-4));
+  assert.ok(lor.ok && !lor.message && close(lor.value, lorExact, 1e-9), JSON.stringify(lor));
+  // A function that is 0 wherever it is sampled: 0, but it says what could be missed.
+  const zero = integrate((x) => x - Math.abs(x), 0, 5);
+  assert.equal(zero.value, 0);
+  assert.match(zero.message, /0 at every point sampled/);
+  // Singularities away from 0: found between the scan's points, and modelled near them,
+  // where doubles are 10⁻¹⁶ apart.
+  const pow = integrate((x) => Math.abs(x - 0.3) ** -0.9, -1, 1);
+  assert.ok(pow.ok && !pow.message && close(pow.value, (1.3 ** 0.1 + 0.7 ** 0.1) / 0.1, 1e-12), JSON.stringify(pow));
+  const G = (x) => (x - 0.1) * Math.log(Math.abs(x - 0.1)) - (x - 0.1);
+  const ln = integrate((x) => Math.log(Math.abs(x - 0.1)), -1, 1);
+  assert.ok(ln.ok && !ln.message && close(ln.value, G(1) - G(-1), 1e-12), JSON.stringify(ln));
+  const cheb = integrate((x) => 1 / Math.sqrt(1 - x * x), -1, 1);
+  assert.ok(cheb.ok && !cheb.message && close(cheb.value, Math.PI, 1e-10), JSON.stringify(cheb));
+  // Poles away from 0 are named.
+  assert.match(integrate((x) => 1 / (x - 0.3), 0, 1).message, /goes to infinity near x = 0\.3$/);
+  assert.match(integrate(Math.tan, 0, 3).message, /goes to infinity near x = 1\.5708/);
+  // The error allowed scales with the integral: 10⁻¹² used to be allowed whatever its size.
+  const tiny = integrate((x) => 1e-15 * Math.exp(-x * x), -3, 3);
+  assert.ok(tiny.ok && close(tiny.value, 1e-15 * 1.7724146965190428, 1e-10), JSON.stringify(tiny)); // √π·erf(3)
+});
+

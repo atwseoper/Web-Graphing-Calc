@@ -537,9 +537,9 @@ test('integrals match closed forms: peaks and decays down to 1/10,000 of a wide 
   }
 });
 
-test('integrals of features finer than 1/30,000 of the range', {
-  todo: 'Phase 15b (D78): a peak or decay narrower than the scan\'s steps is missed, and 0 is given with no warning',
-}, () => {
+// Phase 15b (D78): these were missed, and 0 given with no warning. Right or flagged now
+// over 30 seeds; flagged only where f underflows to 0 at every point sampled.
+test('integrals of features finer than 1/30,000 of the range', () => {
   // For example ∫ e^(−x) from 0 to 10⁶ gave 3.7·10⁻⁵⁶, and ∫ e^(−x²) over ±10⁶ gave
   // 10⁻¹¹⁹, both without a warning.
   const r = rng(SEED + 13);
@@ -552,9 +552,9 @@ test('integrals of features finer than 1/30,000 of the range', {
   assert.equal(wrong, 0, `${wrong} of 100 silently wrong`);
 });
 
-test('integrals with an integrable singularity inside the range, away from the scan\'s points or away from 0', {
-  todo: 'Phase 15b (D78): flagged as possibly inaccurate (3% off for |x|^(−0.9)), said not to converge or to be undefined, or (ln) slightly off',
-}, () => {
+// Phase 15b (D78): these were flagged as possibly inaccurate (3% off for |x|^(−0.9)),
+// said not to converge or to be undefined, or (ln) slightly off. Checked over 30 seeds.
+test('integrals with an integrable singularity inside the range, away from the scan\'s points or away from 0', () => {
   // |x|^(−p) where the scan doesn't land on 0, and |x − c|^(−p) where it lands on c ≠ 0
   // but can't get closer to c than 10⁻¹⁶ of it. ln|x − c| away from the scan's points
   // is worse: about 3·10⁻⁷ off with no warning at all.

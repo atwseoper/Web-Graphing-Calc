@@ -77,3 +77,13 @@ decision in `docs/DESIGN.md`. *Not checked yet* marks checks still to do.
   the cards. No console errors.
 - *Not checked yet:* a real phone.
 
+### Phase 15b (D83), in headless Chrome at 390 px wide
+
+- *Analysis panel, ∫ from … to …:* `y = e^(-x)` from 0 to 10^6 gives ∫ = 1 (± 3.1×10⁻¹¹);
+  `y = abs(x - 0.3)^(-0.9)` from −1 to 1 gives 19.91544726 with no warning;
+  `y = x - abs(x)` from 0 to 5 gives 0 with the “0 at every point sampled” warning, which
+  wraps inside the panel; `y = tan(x)` from 0 to 3 says it doesn't converge near
+  x = 1.5708. No console errors.
+- *Not checked yet:* a real phone; the Calc tab and Riemann sums, which use the same
+  integrator (their Node tests pass).
+
