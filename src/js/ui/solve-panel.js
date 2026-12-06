@@ -3,7 +3,9 @@
 // to the Graph tab.
 import { h, setText, setHidden } from './dom.js';
 import { formatNumber } from '../expr/format.js';
-import { solveEquation, solvePolynomial, solveSystem, polynomialText } from '../expr/solve.js';
+import {
+  solveEquation, solvePolynomial, solveSystem, polynomialText, polynomialRootLines, polynomialNote,
+} from '../expr/solve.js';
 import { createCharCount, renderCharCount } from './char-count.js';
 import { MAX_FIELD, MAX_SYSTEM } from '../state/limits.js';
 
@@ -18,13 +20,6 @@ const INPUT_ATTRS = {
 const fmt = (v, sig = 12) => formatNumber(v, sig);
 const small = (v) => formatNumber(v, 2);
 
-function complexText(re, im) {
-  if (im === 0) return fmt(re);
-  const imAbs = Math.abs(im);
-  const imPart = `${imAbs === 1 ? '' : fmt(imAbs)}i`;
-  if (re === 0) return `${im < 0 ? MINUS : ''}${imPart}`;
-  return `${fmt(re)} ${im < 0 ? MINUS : '+'} ${imPart}`;
-}
 
 export function createSolvePanel({ root, store, getAnalysis, onShowOnGraph }) {
   const lastEdit = { t: 0 };
@@ -270,15 +265,11 @@ export function createSolvePanel({ root, store, getAnalysis, onShowOnGraph }) {
     if (r.error) return;
     const v = r.variable;
     results.append(h('div', { class: 'result-detail poly-form' }, `Degree ${r.degree}: ${polynomialText(r.coefficients, v, (x) => fmt(x, 10))} = 0`));
-    results.append(...r.roots.map((z) => h('div', { class: 'result-card' },
-      h('div', { class: 'result-main' }, `${v} = ${complexText(z.re, z.im)}${z.multiplicity > 1 ? `  (×${z.multiplicity})` : ''}`),
-      h('div', { class: 'result-detail' }, `residual ${small(z.residual)}`))));
-    const realCount = r.roots.filter((z) => z.im === 0).reduce((s, z) => s + z.multiplicity, 0);
-    let text = `${r.degree} root${r.degree === 1 ? '' : 's'} counting repeats: ${realCount} real, ${r.degree - realCount} complex.`;
-    if (r.roots.some((z) => z.multiplicity > 1)) text += ' A repeated root is listed once, with (×n) showing how many times it repeats.';
-    if (!r.converged) text += ' Warning: the iteration did not fully converge.';
-    if (r.renamed) text += ` On the graph, ${r.renamed} is shown as x.`;
-    setText(note, text);
+    results.append(...r.roots.map((z) => {
+      const { main, detail } = polynomialRootLines(z, v);
+      return h('div', { class: 'result-card' }, h('div', { class: 'result-main' }, main), h('div', { class: 'result-detail' }, detail));
+    }));
+    setText(note, polynomialNote(r));
   }
 
   function renderSystem(r, editing) {

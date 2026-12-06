@@ -15,6 +15,7 @@ import { polyRoots } from '../numerics/poly.js';
 import { solveLinearSystem } from '../numerics/linalg.js';
 import { solveNonlinear } from '../numerics/nlsolve.js';
 import { newWorkAccount, withWork, workMessage } from './work.js';
+import { formatNumber } from './format.js';
 
 const AUTO_RANGES = [[-10, 10], [-1000, 1000], [-1e6, 1e6]];
 const MAX_UNKNOWNS = 12;
@@ -425,4 +426,69 @@ export function polynomialText(coeffs, v, format) {
     else parts.push(c < 0 ? `− ${body}` : `+ ${body}`);
   }
   return parts.length ? parts.join(' ') : '0';
+}
+
+// ---- showing polynomial roots (15a) ------------------------------------------------------
+
+const MINUS = '−';
+const ROOT_FIGURES = 12;
+
+// Significant figures a root's part v deserves when it can be off by u: the figures down
+// to u's first one, at most Solve's usual 12, at least 1.
+export function rootDigits(v, u) {
+  if (u === Infinity) return 1;
+  if (!(u > 0) || !Number.isFinite(v)) return ROOT_FIGURES;
+  if (v === 0) return 1;
+  const digits = Math.floor(Math.log10(Math.abs(v))) - Math.floor(Math.log10(u)) + 1;
+  return Math.min(ROOT_FIGURES, Math.max(1, digits));
+}
+
+// A root is sensitive when rounding in the coefficients could change the figures Solve
+// would otherwise show.
+export const isSensitive = (z) => rootDigits(Math.hypot(z.re, z.im), z.uncertainty) < ROOT_FIGURES;
+
+// A repeated root is spread out when the polynomial as given (its coefficients rounded)
+// has m roots around it that are visibly apart: rounding splits a repeated root, and can
+// also make close distinct roots look like one, and nothing tells the two apart.
+export const isSpread = (z) => z.multiplicity > 1 && rootDigits(Math.hypot(z.re, z.im), z.spread || 0) < ROOT_FIGURES;
+
+export function complexText(re, im, sigRe = ROOT_FIGURES, sigIm = ROOT_FIGURES) {
+  if (im === 0) return formatNumber(re, sigRe);
+  const imAbs = Math.abs(im);
+  const imPart = `${imAbs === 1 ? '' : formatNumber(imAbs, sigIm)}i`;
+  if (re === 0) return `${im < 0 ? MINUS : ''}${imPart}`;
+  return `${formatNumber(re, sigRe)} ${im < 0 ? MINUS : '+'} ${imPart}`;
+}
+
+// The two lines of a root's card: "x = 2  (×3)", or for a sensitive root
+// "x ≈ 1.27 + 0.021i", with "± 0.004 · residual …" under it, and for a spread-out
+// repeated root "or 3 roots within ± 0.00002 · …".
+export function polynomialRootLines(z, v) {
+  const sensitive = isSensitive(z);
+  const u = z.uncertainty;
+  const value = sensitive ? complexText(z.re, z.im, rootDigits(z.re, u), rootDigits(z.im, u)) : complexText(z.re, z.im);
+  const main = `${v} ${sensitive ? '≈' : '='} ${value}${z.multiplicity > 1 ? `  (×${z.multiplicity})` : ''}`;
+  const parts = [];
+  if (sensitive) parts.push(`± ${formatNumber(u, 2)}`);
+  if (isSpread(z)) parts.push(`or ${z.multiplicity} roots within ± ${formatNumber(z.spread, 2)}`);
+  parts.push(`residual ${formatNumber(z.residual, 2)}`);
+  return { main, detail: parts.join(' · '), sensitive };
+}
+
+// The note under a polynomial's roots.
+export function polynomialNote(r) {
+  const realCount = r.roots.filter((z) => z.im === 0).reduce((s, z) => s + z.multiplicity, 0);
+  let text = `${r.degree} root${r.degree === 1 ? '' : 's'} counting repeats: ${realCount} real, ${r.degree - realCount} complex.`;
+  if (r.roots.some((z) => z.multiplicity > 1)) text += ' A repeated root is listed once, with (×n) showing how many times it repeats.';
+  const sensitive = r.roots.filter(isSensitive);
+  if (sensitive.length) {
+    text += ` ${sensitive.length === r.roots.length ? 'These roots are' : 'Roots marked ≈ are'} sensitive: rounding in the coefficients alone could move them by the ± shown, so they are given to fewer figures.`;
+    if (sensitive.some((z) => z.im !== 0 && Math.abs(z.im) <= z.uncertainty)) text += ' Some of the complex ones may really be real.';
+  }
+  if (r.roots.some(isSpread)) {
+    text += ' Rounding in the coefficients splits a repeated root into close roots, and can make close roots look like one; where they lie visibly apart, the card says how far.';
+  }
+  if (!r.converged) text += ' Warning: the iteration did not fully converge.';
+  if (r.renamed) text += ` On the graph, ${r.renamed} is shown as x.`;
+  return text;
 }

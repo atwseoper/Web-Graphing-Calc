@@ -67,3 +67,13 @@ decision in `docs/DESIGN.md`. *Not checked yet* marks checks still to do.
   typed, three points added, one dragged and nudged with the arrow keys, deleted, and
   brought back with Ctrl+Z. No console errors.
 - *Not checked yet:* a real phone (touch and the magnifier's hold to aim), and Safari.
+
+### Phase 15a (D82), in headless Chrome at 390 px wide
+
+- *Solve → Polynomial:* `(x - 1)(x - 2)…(x - 12)` gives x = 1 … 12, each to 12 figures,
+  with no ≈. `(x - 0.1)^4 (x + 2)` gives x = −2 and x = 0.1 (×4), with “or 4 roots within
+  ± 0.000022” under it, and the note explains. `(x+2.875)^6 (x+1.875)^6 (x+1)^6` gives
+  three roots marked ≈ (×6), each with its ± and spread. Long detail lines wrap inside
+  the cards. No console errors.
+- *Not checked yet:* a real phone.
+
