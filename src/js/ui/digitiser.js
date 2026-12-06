@@ -17,17 +17,16 @@ import {
   calibrate, toWorld, resolution, roundToResolution, digitisedPoints, gridLines,
   METHODS, METHOD_NAMES, REFS, REF_LABELS, emptyRefs, nameFromImage,
 } from '../data/digitise.js';
+import {
+  MAX_POINTS, createUndoHistory, nextReference, moveWithin, nudgeStep, hitMarker, pressMarker, gestureEnd,
+} from '../data/digitise-edit.js';
 import { parseNumber } from '../data/number.js';
 
 const MAX_FILE_BYTES = 40 * 1024 * 1024;
 const MAX_SIDE = 4096; // longest side kept, in image pixels (canvas size limits on phones)
-const MAX_POINTS = 2000;
 const HOLD_MS = 300;
 const TAP_SLOP = 8;
-const HIT_MOUSE = 16;
-const HIT_TOUCH = 28;
 const LOUPE = 128; // css px
-const UNDO_LIMIT = 200;
 
 const COLORS = { x: '#2f6fed', y: '#d6336c', ref: '#f08c00', point: '#0ca678', error: '#e03131' };
 const refColor = (k) => (k[0] === 'x' ? COLORS.x : k[0] === 'y' ? COLORS.y : COLORS.ref);
@@ -110,8 +109,7 @@ export function createDigitiser({ getAxes, onDone }) {
   let selected = -1; // selected point (points step)
   let showGrid = true;
   let cal = { ok: false, error: '', refs: [] };
-  let undoStack = [];
-  let redoStack = [];
+  let history = createUndoHistory();
   let view = { k: 1, tx: 0, ty: 0 };
   let fitK = 1;
   let stageW = 0;
@@ -282,9 +280,7 @@ export function createDigitiser({ getAxes, onDone }) {
   // ---- undo ---------------------------------------------------------------------------------
   const snapshot = () => JSON.stringify({ refPos, points });
   function pushUndo(snap = snapshot()) {
-    undoStack.push(snap);
-    if (undoStack.length > UNDO_LIMIT) undoStack.shift();
-    redoStack = [];
+    history.push(snap);
   }
   function restore(snap) {
     const s = JSON.parse(snap);
@@ -294,14 +290,12 @@ export function createDigitiser({ getAxes, onDone }) {
     update();
   }
   function undo() {
-    if (!undoStack.length) return;
-    redoStack.push(snapshot());
-    restore(undoStack.pop());
+    const snap = history.undo(snapshot());
+    if (snap) restore(snap);
   }
   function redo() {
-    if (!redoStack.length) return;
-    undoStack.push(snapshot());
-    restore(redoStack.pop());
+    const snap = history.redo(snapshot());
+    if (snap) restore(snap);
   }
 
   // ---- placing and editing -------------------------------------------------------------------
@@ -315,13 +309,11 @@ export function createDigitiser({ getAxes, onDone }) {
     pushUndo();
     if (step === 'calibrate') {
       refPos[method][active] = p;
-      const order = REFS[method];
-      const i = order.indexOf(active);
-      const next = [...order.slice(i + 1), ...order.slice(0, i)].find((k) => !refPos[method][k]);
+      const next = nextReference(REFS[method], refPos[method], active);
       if (next) active = next;
       if (guideAuto) { guideAuto = false; guide.open = false; }
     } else {
-      if (points.length >= MAX_POINTS) { undoStack.pop(); return; }
+      if (points.length >= MAX_POINTS) { history.drop(); return; }
       points.push(p);
       selected = points.length - 1;
     }
@@ -361,18 +353,10 @@ export function createDigitiser({ getAxes, onDone }) {
   }
 
   function hitTest(sx, sy, touch) {
-    const r = touch ? HIT_TOUCH : HIT_MOUSE;
-    let best = null;
-    let bestD = r;
-    const consider = (m, p) => {
-      if (!p) return;
-      const s = toScr(p.px, p.py);
-      const d = Math.hypot(s.x - sx, s.y - sy);
-      if (d <= bestD) { bestD = d; best = m; }
-    };
-    if (step === 'calibrate') for (const k of REFS[method]) consider({ kind: 'ref', key: k }, refPos[method][k]);
-    else points.forEach((p, i) => consider({ kind: 'point', i }, p));
-    return best;
+    const candidates = step === 'calibrate'
+      ? REFS[method].map((k) => ({ marker: { kind: 'ref', key: k }, pos: refPos[method][k] }))
+      : points.map((p, i) => ({ marker: { kind: 'point', i }, pos: p }));
+    return hitMarker(candidates, sx, sy, touch, toScr);
   }
 
   // ---- view ---------------------------------------------------------------------------------
@@ -551,8 +535,8 @@ export function createDigitiser({ getAxes, onDone }) {
     const dpr = canvas.width / Math.max(1, stageW);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     scene(ctx, view, stageW, stageH);
-    undoBtn.disabled = !undoStack.length;
-    redoBtn.disabled = !redoStack.length;
+    undoBtn.disabled = !history.canUndo;
+    redoBtn.disabled = !history.canRedo;
   }
 
   // Magnifier: the area around image point p, four times the current zoom, beside the
@@ -628,8 +612,9 @@ export function createDigitiser({ getAxes, onDone }) {
       // A reference marker becomes the active one when it is dragged, or tapped while the
       // active one is already placed. Tapping it while the active one still needs placing
       // places that one there, so x₁ and y₁ can share the origin.
-      if (hit.kind === 'point') selected = hit.i;
-      else if (refPos[method][active]) active = hit.key;
+      const press = pressMarker(hit, !!refPos[method][active]);
+      if (press.selected !== undefined) selected = press.selected;
+      if (press.active !== undefined) active = press.active;
       g = { type: 'drag', id: e.pointerId, target: hit, start: p, last: p, moved: false, snap: snapshot(), touch };
       renderPanel();
       queueDraw();
@@ -670,8 +655,7 @@ export function createDigitiser({ getAxes, onDone }) {
         pushUndo(g.snap);
         if (g.target.kind === 'ref') active = g.target.key;
       }
-      m.px = Math.min(Math.max(0, m.px + (p.x - g.last.x) / view.k), source.width);
-      m.py = Math.min(Math.max(0, m.py + (p.y - g.last.y) / view.k), source.height);
+      Object.assign(m, moveWithin(m, (p.x - g.last.x) / view.k, (p.y - g.last.y) / view.k, source.width, source.height));
       g.last = p;
       showLoupe(m, p.x, p.y, g.touch);
       cal = calibrate(calibration());
@@ -713,10 +697,10 @@ export function createDigitiser({ getAxes, onDone }) {
     cancelHold();
     hideLoupe();
     canvas.classList.remove('is-panning');
-    if (g.type === 'drag' && g.moved) update();
-    else if (g.type === 'drag' && !cancelled && g.target.kind === 'ref' && g.target.key !== active) place(g.start.x, g.start.y);
-    else if (g.type === 'pending' && !cancelled) place(g.start.x, g.start.y);
-    else if (g.type === 'aim' && !cancelled) place(g.last.x, g.last.y);
+    const action = gestureEnd(g, cancelled, active);
+    if (action === 'commit') update();
+    else if (action === 'place-start') place(g.start.x, g.start.y);
+    else if (action === 'place-last') place(g.last.x, g.last.y);
     g = null;
   }
   canvas.addEventListener('pointerup', endPointer);
@@ -752,10 +736,9 @@ export function createDigitiser({ getAxes, onDone }) {
     if (!m) return;
     e.preventDefault();
     const p = markerPos(m);
-    if (!e.repeat || !undoStack.length) pushUndo();
-    const by = (e.shiftKey ? 10 : 1) / view.k;
-    p.px = Math.min(Math.max(0, p.px + d[0] * by), source.width);
-    p.py = Math.min(Math.max(0, p.py + d[1] * by), source.height);
+    if (!e.repeat || !history.canUndo) pushUndo();
+    const by = nudgeStep(e.shiftKey, view.k);
+    Object.assign(p, moveWithin(p, d[0] * by, d[1] * by, source.width, source.height));
     update();
   });
   // Focus stays in the view while it is open.
@@ -840,8 +823,7 @@ export function createDigitiser({ getAxes, onDone }) {
     selected = -1;
     step = 'calibrate';
     showGrid = true;
-    undoStack = [];
-    redoStack = [];
+    history = createUndoHistory();
     for (const el of Object.values(inputs)) el.value = '';
     guideAuto = true;
     guide.open = true;

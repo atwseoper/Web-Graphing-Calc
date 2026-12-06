@@ -10,9 +10,9 @@ import {
   riemannOf, taylorOf, secantOf, DEFAULT_RIEMANN_N, DEFAULT_TAYLOR_DEGREE, DEFAULT_SECANT_H,
 } from '../expr/calculus.js';
 import { taylorText, taylorSummary, taylorCoefficients } from '../expr/taylor.js';
-import { integrate } from '../numerics/integrate.js';
-import { discreteSum } from '../numerics/distributions.js';
-import { isPlottable, isFunctionOfX, fieldValue } from './graph-view.js';
+import {
+  isPlottable, isFunctionOfX, fieldValue, prettyMinus, derivativeField, valueAtField, integralField, polarAreaField, poiField, MINUS,
+} from '../expr/panel.js';
 import { parse } from '../expr/parser.js';
 import { prettyLayout, isRich } from '../expr/pretty.js';
 import { renderMath } from './math-view.js';
@@ -32,9 +32,6 @@ import { newWorkAccount, withWork, workMessage } from '../expr/work.js';
 
 const ERROR_DELAY = 900; // ms after the last keystroke before showing an error in the row being edited
 const TABLE_ROWS = 10;
-const MAX_POI_CHIPS = 12;
-const POI_SHORT = { root: 'Root', max: 'Max', min: 'Min', 'y-intercept': 'y-int', intersection: '∩' };
-const MINUS = '−';
 const fmt = (v, sig = 8) => formatNumber(v, sig);
 // A list typed as plain numbers, L = [1, 2, 3], doesn't repeat itself under the row.
 const PLAIN_LIST = /^\s*(?:[A-Za-z](?:_\w+)?\s*=\s*)?\[\s*(?:[-−]?\s*(?:\d+\.?\d*|\.\d+)(?:\s*,\s*[-−]?\s*(?:\d+\.?\d*|\.\d+))*)?\s*\]\s*$/;
@@ -934,6 +931,7 @@ export function createExprList({
   }
 
   // Derivative, value and tangent at x, integral, and points of interest in view.
+  // What the fields say is worked out in expr/panel.js (13c); this puts it on the page.
   function renderAnalysis(e, row, r, analysis) {
     const polar = r.kind === 'polar';
     setHidden(e.derivRow, polar);
@@ -944,117 +942,54 @@ export function createExprList({
     syncInput(e.intTo, row.intTo);
 
     if (polar) {
-      const def = defaultDomain(analysis.angle);
+      const area = polarAreaField(analysis, row, r);
       setText(e.intLabel, 'Area from θ =');
       setText(e.intVar, 'to');
-      e.intFrom.placeholder = row.domainMin || def.minText;
-      e.intTo.placeholder = row.domainMax || def.maxText;
-      const a = fieldValue(analysis, row.intFrom) ?? r.domain.min;
-      const b = fieldValue(analysis, row.intTo) ?? r.domain.max;
-      const k = analysis.angle === 'deg' ? Math.PI / 180 : 1;
-      const res = integrate((t) => {
-        const rad = r.f(t);
-        return 0.5 * rad * rad * k;
-      }, a, b);
-      renderIntegral(e.intOut, res, '½∫r² dθ', b - a > (analysis.angle === 'deg' ? 360 : 2 * Math.PI) + 1e-9
-        ? 'The range is more than a full turn, so overlapping parts are counted more than once.' : '');
+      e.intFrom.placeholder = area.fromPlaceholder;
+      e.intTo.placeholder = area.toPlaceholder;
+      setOut(e.intOut, area.text, area.error);
       return;
     }
 
     // Derivative
     const d = r.derivative ? r.derivative() : null;
-    const name = r.kind === 'function' ? `${r.name}′(x)` : 'dy/dx';
-    let dText;
-    if (!d) dText = `${name}: can't be worked out here`;
-    else if (d.text) dText = `${name} = ${pretty(d.text)}`;
-    else dText = `${name}: worked out numerically`;
-    setText(e.derivText, dText);
+    const deriv = derivativeField(r, d);
+    setText(e.derivText, deriv.text);
     e.derivBtn.setAttribute('aria-pressed', String(!!row.showDeriv));
     setText(e.derivBtn, row.showDeriv ? 'Shown' : 'Show');
-    e.derivBtn.disabled = !d;
+    e.derivBtn.disabled = !deriv.available;
 
     // Value, slope and tangent at x
     e.atInput.placeholder = 'e.g. 1';
     syncInput(e.atInput, row.atX);
-    const a = fieldValue(analysis, row.atX);
-    let at = '';
-    let atErr = false;
-    if (row.atX.trim()) {
-      const ev = analysis.evaluate(row.atX);
-      if (ev.error) {
-        at = ev.error.message;
-        atErr = true;
-      } else if (a !== null) {
-        const y = r.f(a);
-        if (!Number.isFinite(y)) {
-          at = `${r.kind === 'function' ? r.name + '(x)' : 'y'} is undefined at x = ${fmt(a)}`;
-          atErr = true;
-        } else {
-          const m = d ? d.f(a) : NaN;
-          const lines = [`y = ${fmt(y)}`];
-          if (Number.isFinite(m)) {
-            lines.push(`gradient ${fmt(m)}`);
-            let c = y - m * a;
-            if (Math.abs(c) < 1e-12 * Math.max(1, Math.abs(y), Math.abs(m * a))) c = 0;
-            let tangent = m === 0 ? fmt(y) : `${fmtCoef(m)}x`;
-            if (m !== 0 && c !== 0) tangent += ` ${c < 0 ? MINUS : '+'} ${fmt(Math.abs(c))}`;
-            lines.push(`tangent y = ${tangent}`);
-          } else {
-            lines.push('no gradient here');
-          }
-          at = lines.join(' · ');
-        }
-      }
-    }
-    setText(e.atOut, at);
-    e.atOut.classList.toggle('is-error', atErr);
-    setHidden(e.atOut, !at);
+    const at = valueAtField(analysis, r, d, row.atX);
+    setOut(e.atOut, at.text, at.error);
 
     // Integral (for stems of a discrete distribution, a sum over the whole numbers)
-    setText(e.intLabel, r.discrete ? 'Σ from' : '∫ from');
+    const int = integralField(analysis, row, r);
+    setText(e.intLabel, int.label);
     setText(e.intVar, 'to');
     e.intFrom.placeholder = 'a';
     e.intTo.placeholder = 'b';
-    const ia = fieldValue(analysis, row.intFrom);
-    const ib = fieldValue(analysis, row.intTo);
-    const badBound = [row.intFrom, row.intTo].map((t) => (t.trim() ? analysis.evaluate(t) : null)).find((v) => v && v.error);
-    if (badBound) {
-      setText(e.intOut, badBound.error.message);
-      e.intOut.classList.add('is-error');
-      setHidden(e.intOut, false);
-    } else if (ia !== null && ib !== null && r.discrete) {
-      const res = discreteSum(r.f, ia, ib);
-      const note = res.ok ? `(x = ${res.from} to ${res.to}, ${res.terms} term${res.terms === 1 ? '' : 's'})` : '';
-      renderIntegral(e.intOut, { ...res, error: 0 }, 'Σ', res.terms ? note : '(no whole numbers in this range)');
-    } else if (ia !== null && ib !== null) {
-      renderIntegral(e.intOut, integrate(r.f, ia, ib), '∫', '');
-    } else {
-      setHidden(e.intOut, true);
-    }
+    if (int.text === null) setHidden(e.intOut, true);
+    else setOut(e.intOut, int.text, int.error);
 
     renderCalculus(e, row, r, analysis);
 
     // Points of interest in the visible range
-    const data = graph ? graph.pointsFor(row.id) : null;
-    if (!data) {
-      setText(e.poiHead, 'Open the graph to list roots, extrema and intersections.');
+    const poi = poiField(graph ? graph.pointsFor(row.id) : null);
+    if (!poi.key) {
+      setText(e.poiHead, poi.head);
       e.poiList.replaceChildren();
       e.poiKey = '';
       return;
     }
-    const pois = [...data.pois].sort((p, q) => p.x - q.x);
-    const key = `${data.xMin}|${data.xMax}|${pois.map((p) => `${p.kind}${p.x}`).join()}`;
-    if (key === e.poiKey) return;
-    e.poiKey = key;
-    const chips = pois.slice(0, MAX_POI_CHIPS).map((p) => {
-      const text = p.kind === 'root' ? `Root ${fmt(p.x, 6)}` : `${POI_SHORT[p.kind]} (${fmt(p.x, 6)}, ${fmt(p.y, 6)})`;
-      return h('button', { type: 'button', class: 'chip poi-chip', dataset: { x: String(p.x), y: String(p.y), kind: p.kind } }, text);
-    });
-    e.poiList.replaceChildren(...chips);
-    const more = pois.length > MAX_POI_CHIPS ? ` Showing ${MAX_POI_CHIPS} of ${pois.length}.` : '';
-    setText(e.poiHead, pois.length
-      ? `In view, x from ${fmt(data.xMin, 4)} to ${fmt(data.xMax, 4)}. Tap a point to mark it. Points closer together than the screen can show may be missed.${more}`
-      : `No roots, extrema or intersections for x from ${fmt(data.xMin, 4)} to ${fmt(data.xMax, 4)}. Pan or zoom to look elsewhere.`);
+    if (poi.key === e.poiKey) return;
+    e.poiKey = poi.key;
+    e.poiList.replaceChildren(...poi.chips.map((c) => h('button', {
+      type: 'button', class: 'chip poi-chip', dataset: { x: String(c.x), y: String(c.y), kind: c.kind },
+    }, c.text)));
+    setText(e.poiHead, poi.head);
   }
 
   // ---- visual calculus (Phase 6b) ----------------------------------------------------------
@@ -1087,7 +1022,7 @@ export function createExprList({
         const diff = rs.res.value - rs.exact.value;
         parts.push(`difference ${diff < 0 ? MINUS : '+'}${fmt(Math.abs(diff), 4)}`);
       }
-      setOut(e.riemannOut, pretty(parts.join(' · ')));
+      setOut(e.riemannOut, prettyMinus(parts.join(' · ')));
     }
 
     // Taylor polynomial
@@ -1146,7 +1081,7 @@ export function createExprList({
       const where = sc.fromAtX ? '' : ' (x = 0: set At x above to move it)';
       const parts = [`h = ${fmt(sc.h, 4)}`, `secant gradient ${fmt(sc.m, 8)}`];
       if (Number.isFinite(sc.slope)) parts.push(`${name}(${fmt(sc.x0, 6)}) = ${fmt(sc.slope, 8)}`);
-      setOut(e.secantOut, pretty(parts.join(' · ')) + where);
+      setOut(e.secantOut, prettyMinus(parts.join(' · ')) + where);
     }
   }
 
@@ -1199,31 +1134,6 @@ export function createExprList({
     const sc = secantOf(row, latest.analysis.rows[i], latest.analysis);
     if (!sc || sc.error) return;
     secantPlayer.toggle(id, sc.h);
-  }
-
-  function renderIntegral(el, res, symbol, note) {
-    el.classList.toggle('is-error', !res.ok);
-    let text;
-    if (!res.ok) text = res.message;
-    else {
-      const err = res.error > 0 ? ` (± ${formatNumber(res.error, 2)})` : '';
-      text = `${symbol} = ${fmt(res.value, 10)}${err}`;
-      if (res.message) text += ` – ${res.message}`;
-      if (note) text += ` ${note}`;
-    }
-    setText(el, text);
-    setHidden(el, false);
-  }
-
-  // Display form of printed maths: proper minus signs and dots.
-  function pretty(text) {
-    return text.replace(/(?<!\de)-/g, MINUS);
-  }
-
-  function fmtCoef(m) {
-    if (m === 1) return '';
-    if (m === -1) return MINUS;
-    return fmt(m);
   }
 
   function renderTable(e, row, r, analysis) {

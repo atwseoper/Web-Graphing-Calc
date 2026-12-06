@@ -1,0 +1,69 @@
+# Manual test checklist
+
+The automated tests (`npm test`) cover the pure modules: the maths, parsing, fitting, data
+and state code, and, since Phase 13c (D80), the logic that used to live inside the views:
+the analysis panel's fields (`expr/panel.js`), the fit card (`fit/card.js`), the graph's
+gestures (`plot/gestures.js`), the digitiser's marker editing (`data/digitise-edit.js`) and
+the grid (`plot/grid.js`). What stays in the DOM (layout, focus, touch handling, canvas
+drawing, the service worker) has no automated tests, because the project has no
+dependencies (D9) and so no browser test runner. It is checked by hand, or by a headless
+Chrome script that is kept out of the repository, against this list.
+
+Run the list for anything a change touches, on a phone (portrait, about 390 px wide) and on
+a desktop browser, in both themes. Note what was checked and how under the phase's
+decision in `docs/DESIGN.md`. *Not checked yet* marks checks still to do.
+
+## Everyday use
+
+- **Graph rows:** typing `y = x^2 - 3x` draws it; the analysis button opens the panel with
+  dy/dx = 2x − 3; at x = 2 it shows y = −2 · gradient 1 · tangent y = x − 4; ∫ from 0 to 2
+  is −3.333333333; the points of interest list Root 0, y-int (0, 0), Min (1.5, −2.25) and
+  Root 3, and tapping one marks it on the graph. A field that doesn't evaluate (`2 +`) shows
+  its error in red. A polar row (`r = 2`) shows the area ½∫r² dθ = 12.56637061 with the
+  domain as placeholders, and a note when the range is more than a turn.
+- **Gestures on the graph:** two fingers pinch about their midpoint (the point under them
+  stays under them); lifting one finger carries on as a pan; one finger pans; a double tap
+  zooms in 2× about the tap; the mouse wheel and a trackpad pinch zoom about the pointer;
+  a tap on empty space clears the trace and the selection; dragging a point with a handle
+  moves its sliders, and a tap on it shows its coordinates.
+- **Data and fits:** paste `x,y` data, import it, add a fit: the card shows the equation
+  rounded to its errors, the parameter table with ± SE and 95% intervals, n, R², adj. R²,
+  RMSE and s; Details shows the model, method, degrees of freedom and the correlation table
+  (upper triangle empty, |r| > 0.95 marked). Copy results pastes into a spreadsheet as
+  tab-separated rows, with decimal commas for a data set that uses them.
+- **Digitiser:** open a photo; in Calibrate, taps place x₁, x₂, y₁, y₂ in turn (tapping
+  a placed marker while the active one still needs placing places it there, so x₁ and y₁
+  can share the origin); Undo and Redo step through the placements; type the values, Next;
+  taps add points; a point can be dragged (with the magnifier), nudged with the arrow keys
+  (Shift for ten pixels), deleted with Delete or Backspace, and Ctrl+Z brings it back.
+  On touch, press and hold aims with the magnifier before placing.
+
+## Checks run, by phase
+
+### Phase 10 feedback (D74), in headless Chrome
+
+- *Notes keep their height* after Graph → Data, Calc or Solve → Graph, for each example; after opening an example from Help while on the Data tab, or undoing on another tab, then going to Graph; straight away after turning the phone or resizing the window; and while typing. No “ResizeObserver loop” error appears in the console.
+- *Deleting a folder:* × on a folder with rows asks, with the right counts (“3 rows and 1 note”; “it” for one row). Cancel, Escape and a tap outside the card each leave everything as it was. Keep them moves the rows out of the folder; Delete them too removes the folder and its rows; each is one undo step. An empty folder goes without asking. Tab and Shift+Tab stay on the three buttons, which stack below 460 px wide and are at least 44 px tall, in both themes. Not checked yet: Backspace in an empty folder name deletes just the folder and keeps its rows, and a shared link arriving while the card is open cancels it and shows its own card.
+
+### Phase 12a (D76), in headless Chrome
+
+- y = Σ(1/kˣ, k, 1, 10⁴) isn't drawn, and its row says “Not drawn: …”; zooming with it on screen stays quick (about 0.1 s a redraw); changing it to a light sum draws it and the warning goes. A second row with its analysis panel open isn't affected by the first (no warning: curves that weren't drawn are left out of intersections). A row's count shows from 1,800 (“1,800 / 2,000”) and typing stops at 2,000. At 450 rows a note appears under the add bar; at 500 the add buttons are disabled and the note says why, and Enter adds nothing and shows a toast. Saved work over the limits opens cut, with a toast listing what was cut. A shared link over the limits: the dialog says what opening it cuts, and so does the toast after Open. Calc: nested sums give “Too much work: …”, and the Calc line has its own count, as do Solve's equation and a custom fit model (“459 / 500”). The on-screen keypad adds nothing to a row at 2,000 characters. No console errors. Not checked yet: dragging a point whose coordinates need a large Σ.
+
+### Phase 12b (D77), in headless Chrome
+
+- With a 100,000-point data set (4.5 million characters saved), a change is saved and one warning says storage is nearly full, naming the data set, with “Save project file”; further changes don't repeat it. With storage filled by another key, a change gives the lasting “Your latest changes aren’t saved …” warning, which stays through further changes; its “Save project file” downloads the project; once there is room again, the next change is saved and the warning goes. With storage refused (setItem throws a SecurityError), the first change gives “Your work isn’t being saved …”; closed, it stays closed through the next change. Long toasts use the width, with their buttons underneath; short ones keep their buttons beside them. No console errors. Not checked yet: the two-minute return of a closed warning, and a real Safari, which may allow less than 5 MB.
+
+### Phase 13c (D80), in headless Chrome after moving the views' logic
+
+- *Analysis panel:* the everyday checks above for `y = x^2 - 3x` and `r = 2`, including
+  the red error for `2 +` and the points of interest; the range in the panel's heading
+  changes with zooming.
+- *Gestures:* a wheel zoom (−6…6 became −3.8…3.8), a two-finger pinch out (−6…6 became
+  −3…3), a one-finger pan, and a double tap (zoom 2×), each followed in the panel's
+  heading. No console errors.
+- *Fit card:* a line through six pasted points: the equation y = 1.04 + 2.003x, the
+  table, statistics and Details as above.
+- *Digitiser:* calibration taps in turn (x₁ and y₁ sharing a spot), undo and redo, values
+  typed, three points added, one dragged and nudged with the arrow keys, deleted, and
+  brought back with Ctrl+Z. No console errors.
+- *Not checked yet:* a real phone (touch and the magnifier's hold to aim), and Safari.
