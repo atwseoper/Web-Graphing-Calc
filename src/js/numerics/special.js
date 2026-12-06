@@ -221,12 +221,12 @@ export function roundHalfAway(x, n = 0) {
 
 // log(x, b): base 10 and 2 use Math.log10 / log2, and a result within rounding of a
 // whole number k is k when b^k is exactly x, so log(1000, 10) = 3 and
-// floor(log(1000, 10)) = 3 rather than 2 (11a).
+// floor(log(1000, 10)) = 3 rather than 2 (11a). Base e takes the same path (ln e is
+// exactly 1), so log(e^(−8), e) is −8 like log(3^(−8), 3), not −7.999999999999999 (13a).
 export function logBase(x, b) {
   if (b === undefined || b === 10) return Math.log10(x);
   if (b === 2) return Math.log2(x);
-  if (b === Math.E) return Math.log(x);
-  const r = Math.log(x) / Math.log(b);
+  const r = Math.log(x) / Math.log(b) + 0; // + 0: log(1, ½) is 0, not −0
   if (Number.isFinite(r)) {
     const k = Math.round(r);
     if (k !== r && Math.abs(r - k) <= 1e-12 * Math.max(1, Math.abs(r)) && b ** k === x) return k;

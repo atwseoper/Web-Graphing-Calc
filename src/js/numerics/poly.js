@@ -31,6 +31,14 @@ export function polyEval(c, re, im) {
   return { pr, pi, dr, di };
 }
 
+// Σ |c_k|·|z|^k: the size that rounding errors in evaluating p(z) are relative to.
+function sizeAt(c, re, im) {
+  const r = Math.hypot(re, im);
+  let size = 0;
+  for (let k = c.length - 1; k >= 0; k--) size = size * r + Math.abs(c[k]);
+  return size;
+}
+
 function cdiv(ar, ai, br, bi) {
   const d = br * br + bi * bi;
   return [(ar * br + ai * bi) / d, (ai * br - ar * bi) / d];
@@ -87,6 +95,19 @@ function aberth(c) {
     if (!active) {
       converged = true;
       break;
+    }
+  }
+  // Roots that rounding perturbs (clusters, close or repeated roots) never take steps
+  // as small as 4ε|z|, so (x − 1)(x − 2)…(x − 6) used all 500 iterations and was
+  // reported as not converged, though its roots were right to 13 digits (13a). A root
+  // where p is down to the rounding error of evaluating it has converged as far as it
+  // can.
+  if (!converged) {
+    converged = true;
+    for (let k = 0; k < n && converged; k++) {
+      if (done[k]) continue;
+      const { pr, pi } = polyEval(c, zr[k], zi[k]);
+      if (!(Math.hypot(pr, pi) <= 8 * n * EPS * sizeAt(c, zr[k], zi[k]))) converged = false;
     }
   }
   return { zr, zi, iterations, converged };
@@ -164,6 +185,16 @@ export function polyRoots(coeffs) {
     zeros++;
   }
   const n = c.length - 1;
+  // Scaled by a power of two (exact) so the largest coefficient is about 1: with
+  // coefficients near 10¹⁵⁰, p(z)² overflowed inside the complex division and the
+  // iteration stalled with roots off by 1 (13a). Scaling doesn't move the roots.
+  // Not when that would push the smallest coefficient below the normal range.
+  const big = c.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  const small = c.reduce((m, v) => (v !== 0 ? Math.min(m, Math.abs(v)) : m), Infinity);
+  const shift = 2 ** -Math.round(Math.log2(big));
+  if (shift !== 1 && shift > 0 && Number.isFinite(shift) && small * shift >= 2 ** -1000) {
+    for (let k = 0; k <= n; k++) c[k] *= shift;
+  }
   let iterations = 0;
   let converged = true;
   if (n === 1) {
