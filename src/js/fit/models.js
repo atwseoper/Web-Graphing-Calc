@@ -13,7 +13,8 @@ import {
   substitute, num, sym, neg, add, sub, mul, div, pow,
 } from '../expr/derive.js';
 
-export const MAX_PARAMS = 10;
+// Custom models: 12 parameters, so a degree-10 polynomial (NIST's Filip, 13b) fits; it was 10.
+export const MAX_PARAMS = 12;
 
 const SUB = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉' };
 // 'a_1' -> 'a₁'
