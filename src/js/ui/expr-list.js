@@ -26,6 +26,9 @@ import {
   createNoteEls, renderNote, fitNote, createFolderEls, renderFolder,
 } from './note-folder-rows.js';
 import { createRowDrag } from './row-drag.js';
+import { createCharCount, renderCharCount } from './char-count.js';
+import { MAX_FIELD, MAX_ROWS, rowLimitText } from '../state/limits.js';
+import { newWorkAccount, withWork, workMessage } from '../expr/work.js';
 
 const ERROR_DELAY = 900; // ms after the last keystroke before showing an error in the row being edited
 const TABLE_ROWS = 10;
@@ -37,13 +40,15 @@ const fmt = (v, sig = 8) => formatNumber(v, sig);
 const PLAIN_LIST = /^\s*(?:[A-Za-z](?:_\w+)?\s*=\s*)?\[\s*(?:[-−]?\s*(?:\d+\.?\d*|\.\d+)(?:\s*,\s*[-−]?\s*(?:\d+\.?\d*|\.\d+))*)?\s*\]\s*$/;
 const SLIDER_SWEEP_MS = 4000; // a playing slider crosses its whole range in this time
 
+// Every text box of a row stops at MAX_FIELD characters (D68, Phase 12a).
 const INPUT_ATTRS = {
   autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'next',
+  maxlength: String(MAX_FIELD),
 };
 
 export function createExprList({
-  listEl, addBtn, addNoteBtn = null, addFolderBtn = null, store, graph, secantPlayer = null, cobwebPlayer = null,
-  confirm = null,
+  listEl, addBtn, addNoteBtn = null, addFolderBtn = null, limitEl = null, store, graph, secantPlayer = null, cobwebPlayer = null,
+  confirm = null, onLimit = null,
 }) {
   const els = new Map(); // row id -> element refs
   const taylorOpen = new Set(); // row ids whose Taylor coefficient table is open
@@ -58,7 +63,13 @@ export function createExprList({
   }));
 
   // A new row after row afterId (null: at the end), joining that row's folder (D72).
+  // Returns its id, or null when the list is full (MAX_ROWS, Phase 12a): nothing is added
+  // and onLimit says why.
   function insertRow(afterId, text = '', { focus = true, kind = 'expr' } = {}) {
+    if (store.get().rows.length >= MAX_ROWS) {
+      if (onLimit) onLimit();
+      return null;
+    }
     let id;
     store.update((s) => {
       id = s.nextId;
@@ -72,7 +83,10 @@ export function createExprList({
   // Sliders for undefined names: a = 1, b = 1 … inserted after the row that needs them.
   function addSliders(afterId, names) {
     let after = afterId;
-    for (const n of names) after = insertRow(after, `${n} = 1`, { focus: false });
+    for (const n of names) {
+      after = insertRow(after, `${n} = 1`, { focus: false });
+      if (after === null) return; // the list is full
+    }
   }
 
   const rowById = (id) => store.get().rows.find((k) => k.id === id);
@@ -216,6 +230,7 @@ export function createExprList({
       class: 'expr-input', type: 'text', ...INPUT_ATTRS, 'data-keypad': '',
       'aria-label': 'Expression', placeholder: 'Type an expression, e.g. y = x²',
     });
+    const count = createCharCount(); // from 1,800 of the 2,000 characters a row can hold
     input.addEventListener('input', () => {
       // " at the start of an empty row makes it a note (Q20, D72).
       const r = rowById(id);
@@ -230,6 +245,7 @@ export function createExprList({
         return;
       }
       lastEdit.set(id, Date.now());
+      renderCharCount(count, input.value.length, MAX_FIELD);
       updateRow(id, { text: input.value });
       scheduleErrorRefresh();
     });
@@ -512,12 +528,12 @@ export function createExprList({
 
     const li = h('li', { class: 'expr-row', dataset: { id: String(id) } },
       h('div', { class: 'row-left', 'data-drag': '', title: 'Tap to show or hide · hold and drag to move' }, swatch, num),
-      h('div', { class: 'expr-main' }, input, pretty, status, listBox, warn, missing, slider, seqBox, domain, ode, table),
+      h('div', { class: 'expr-main' }, input, count, pretty, status, listBox, warn, missing, slider, seqBox, domain, ode, table),
       h('div', { class: 'row-actions' }, analysisBtn, tableBtn, delBtn),
       analysisPanel,
     );
     return {
-      kind: 'expr', li, input, swatch, num, status, warn, listBox, listSummary, listCount, listMore, listAll, listKey: '',
+      kind: 'expr', li, input, count, swatch, num, status, warn, listBox, listSummary, listCount, listMore, listAll, listKey: '',
       seqBox, seqBtn, cobwebBtn, cobwebN, cobwebPlay, cobwebOpts, cobwebErr, domain, domMinInput, domMaxInput, domVar1, domError,
       table, tStart, tStep, tHeadA, tHeadB, tBody, tableErr, tableBtn,
       missing, missingKey: '', slider, range, sMin, sMax, sStep, playBtn, sliderName: null, pretty, prettyKey: null,
@@ -530,6 +546,23 @@ export function createExprList({
     };
   }
 
+  // From ROWS_WARN_FROM rows a note under the list says how many are left; at MAX_ROWS the
+  // add buttons are disabled and the note says why (D68, Phase 12a).
+  function renderLimit(count) {
+    const text = rowLimitText(count);
+    const full = count >= MAX_ROWS;
+    for (const b of [addBtn, addNoteBtn, addFolderBtn]) {
+      if (!b) continue;
+      b.disabled = full;
+      if (limitEl && full) b.setAttribute('aria-describedby', limitEl.id);
+      else b.removeAttribute('aria-describedby');
+    }
+    if (!limitEl) return;
+    setHidden(limitEl, !text);
+    setText(limitEl, text);
+    limitEl.classList.toggle('is-full', full);
+  }
+
   function scheduleErrorRefresh(delay = ERROR_DELAY + 50) {
     clearTimeout(errorTimer);
     errorTimer = setTimeout(() => latest && render(latest.state, latest.analysis), delay);
@@ -538,6 +571,7 @@ export function createExprList({
   // ---- render ---------------------------------------------------------------------------
   function render(state, analysis) {
     latest = { state, analysis };
+    renderLimit(state.rows.length);
     const ids = new Set(state.rows.map((r) => r.id));
     for (const [id, e] of els) {
       if (!ids.has(id)) {
@@ -578,6 +612,7 @@ export function createExprList({
 
   function renderRow(e, row, r, index, analysis) {
     syncInput(e.input, row.text);
+    renderCharCount(e.count, row.text.length, MAX_FIELD);
     const plottable = isPlottable(r);
     e.li.style.setProperty('--row-color', row.color);
     e.li.classList.toggle('is-plottable', plottable);
@@ -610,9 +645,6 @@ export function createExprList({
     setHidden(e.status, !text);
     e.li.classList.toggle('has-error', cls === 'is-error');
     renderList(e, row, r);
-    const warning = r.kind !== 'error' && r.warning ? r.warning : '';
-    setText(e.warn, warning);
-    setHidden(e.warn, !warning);
 
     // Offer sliders for undefined names.
     const names = r.kind === 'error' && !editing && r.error.missing ? r.error.missing : [];
@@ -656,7 +688,9 @@ export function createExprList({
     e.tableBtn.setAttribute('aria-pressed', String(!!row.showTable));
     const showTable = tableable && row.showTable;
     setHidden(e.table, !showTable);
-    if (showTable) renderTable(e, row, r, analysis);
+    // The table and the analysis panel are one round of Σ/Π work (Phase 12a).
+    const work = newWorkAccount();
+    if (showTable) withWork(work, () => renderTable(e, row, r, analysis));
 
     // Analysis panel.
     const analysable = isFunctionOfX(r) || r.kind === 'polar';
@@ -664,7 +698,17 @@ export function createExprList({
     e.analysisBtn.setAttribute('aria-pressed', String(!!row.showAnalysis));
     const showAnalysis = analysable && row.showAnalysis;
     setHidden(e.analysisPanel, !showAnalysis);
-    if (showAnalysis) renderAnalysis(e, row, r, analysis);
+    if (showAnalysis) withWork(work, () => renderAnalysis(e, row, r, analysis));
+
+    // Warnings: from the analysis (lists, Σ/Π work for values), from drawing the row, and
+    // from the table and panel just worked out.
+    const warnings = [];
+    if (r.kind !== 'error' && r.warning) warnings.push(r.warning);
+    if (r.kind !== 'error' && graph && graph.workWarning) warnings.push(graph.workWarning(row.id));
+    if (work.exceeded) warnings.push(workMessage(work, 'panel'));
+    const warning = [...new Set(warnings.filter(Boolean))].join('. ');
+    setText(e.warn, warning);
+    setHidden(e.warn, !warning);
   }
 
   // Sequences (Phase 9b): the "Plot as sequence" toggle on y = f(x) and one-variable

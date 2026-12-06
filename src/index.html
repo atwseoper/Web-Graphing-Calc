@@ -63,6 +63,7 @@ Required Notice: Copyright (c) 2026 atwseoper (https://github.com/atwseoper)
             <button id="btn-add-note" class="add-small" type="button" aria-label="Add a note"><span data-icon="note"></span>Note</button>
             <button id="btn-add-folder" class="add-small" type="button" aria-label="Add a folder"><span data-icon="folder"></span>Folder</button>
           </div>
+          <p id="row-limit" class="row-limit" role="status" hidden></p>
         </div>
 
         <div id="tab-solve" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-solve" hidden></div>
@@ -76,8 +77,9 @@ Required Notice: Copyright (c) 2026 atwseoper (https://github.com/atwseoper)
           </div>
           <ol id="calc-history" class="calc-history" aria-label="Calculation history"></ol>
           <div class="calc-entry">
-            <input id="calc-input" class="calc-input" type="text" data-keypad data-native-undo autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-label="Calculation" placeholder="e.g. 2^10 or sqrt(2)">
+            <input id="calc-input" class="calc-input" type="text" data-keypad data-native-undo autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="2000" aria-label="Calculation" placeholder="e.g. 2^10 or sqrt(2)">
             <button id="calc-equals" class="equals-btn" type="button" aria-label="Calculate">=</button>
+            <div id="calc-count" class="char-count calc-count" aria-live="polite" hidden></div>
           </div>
         </div>
       </div>

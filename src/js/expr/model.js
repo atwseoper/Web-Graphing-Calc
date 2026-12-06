@@ -33,9 +33,9 @@
 //                 ('cartesian', 'cartesian-x', 'polar', 'parametric') and total is the
 //                 number of curves before the cap of 50 (D61)
 // Any result may carry warning: text shown under the row (lists of different lengths,
-// a position outside a list, curves left out). Rows with "Plot as sequence" switched on
-// (row.sequence), and every 'sequence', carry asSequence: true and are drawn as points at
-// whole numbers (Phase 9b).
+// a position outside a list, curves left out, too much Σ/Π work – Phase 12a). Rows with
+// "Plot as sequence" switched on (row.sequence), and every 'sequence', carry
+// asSequence: true and are drawn as points at whole numbers (Phase 9b).
 // Polar and parametric rows may also carry domainError: { which: 'min'|'max', message }.
 // Rows with an f of x also have derivative(): { f, text } | null, computed on first use,
 // and body: the expression in x as an AST (for Taylor polynomials, Phase 6b).
@@ -51,8 +51,14 @@ import {
   expand, expandParts, MAX_CURVES, undefinedListMessage,
 } from './lists.js';
 import { expressionColumn } from '../data/summary.js';
+import {
+  newWorkAccount, withWork, workExceeded, workMessage,
+} from './work.js';
 
 export const PLOT_VARS = new Set(['x', 'y', 'r', 'θ', 't']);
+// Results whose numbers are worked out by analyse itself (curves are worked out as they
+// are drawn, and say there when Σ/Π work runs out – Phase 12a).
+const VALUE_KINDS = new Set(['value', 'point', 'points', 'list']);
 
 const HINTS = {
   r: 'r is used in polar graphs: write r = …',
@@ -310,11 +316,18 @@ export function analyse(rows, settings = {}, data = null) {
           }
         },
       });
-      const ex = withWarnings(def.index, () => expandNode(def.body));
-      if (ex.list) {
-        return { list: ex.list.map((item) => (item.type === 'num' ? item.value : compile(item, ctx)([]))) };
-      }
-      return compile(ex.node, ctx)([]);
+      // A round of Σ/Π work of its own (Phase 12a), so the value doesn't depend on which row
+      // needed it first; running out leaves it undefined, with a warning on its row.
+      const acct = newWorkAccount();
+      const value = withWork(acct, () => {
+        const ex = withWarnings(def.index, () => expandNode(def.body));
+        if (ex.list) {
+          return { list: ex.list.map((item) => (item.type === 'num' ? item.value : compile(item, ctx)([]))) };
+        }
+        return compile(ex.node, ctx)([]);
+      });
+      warnRow(def.index, workMessage(acct, 'value'));
+      return value;
     });
   }
 
@@ -382,7 +395,9 @@ export function analyse(rows, settings = {}, data = null) {
       }
       const ex = withWarnings(st.index, () => expandNode(st.body));
       if (ex.list) throw new ExprError('A starting value is a single number, not a list', st.body.start, st.body.end);
-      given.set(st.at, compile(ex.node, startCtx)([]));
+      const acct = newWorkAccount();
+      given.set(st.at, withWork(acct, () => compile(ex.node, startCtx)([])));
+      warnRow(st.index, workMessage(acct, 'value'));
     }
     const lowest = Math.min(...given.keys());
     const memo = []; // memo[k - lowest]
@@ -395,7 +410,11 @@ export function analyse(rows, settings = {}, data = null) {
       working = true;
       try {
         for (let k = done + 1; k <= m; k++) {
-          memo[k - lowest] = given.has(k) ? given.get(k) : body([k]);
+          const v = given.has(k) ? given.get(k) : body([k]);
+          // A term worked out after the round's Σ/Π budget ran out is NaN for that reason
+          // only: it isn't remembered, so a later round works it out again (Phase 12a).
+          if (workExceeded()) return NaN;
+          memo[k - lowest] = v;
           done = k;
         }
       } finally {
@@ -468,6 +487,12 @@ export function analyse(rows, settings = {}, data = null) {
   // while it is resolved, otherwise the row being classified.
   const warningsByRow = new Map(); // row index -> Set of messages
   let warnTo = null;
+  // A warning for row i from anywhere (warnRow(i, '') does nothing).
+  function warnRow(i, message) {
+    if (!message || i === null || i === undefined) return;
+    if (!warningsByRow.has(i)) warningsByRow.set(i, new Set());
+    warningsByRow.get(i).add(message);
+  }
   function withWarnings(index, fn) {
     const saved = warnTo;
     warnTo = index;
@@ -693,14 +718,23 @@ export function analyse(rows, settings = {}, data = null) {
     if (results[i]) return;
     if (p.empty) { results[i] = { kind: 'empty' }; return; }
     if (p.error) { results[i] = { kind: 'error', error: p.error }; return; }
-    if (defsByIndex.has(i)) { defineRow(defsByIndex.get(i)); return; }
-    if (startsByIndex.has(i)) { startRow(startsByIndex.get(i)); return; }
+    // Each row is a round of Σ/Π work of its own (Phase 12a), which bounds what compiling it
+    // can cost too (compile.js works out fixed sums once). Variables and starting values
+    // have rounds of their own as well (resolveVariable, buildSequence).
+    const acct = newWorkAccount();
+    if (defsByIndex.has(i)) { withWork(acct, () => defineRow(defsByIndex.get(i))); return; }
+    if (startsByIndex.has(i)) { withWork(acct, () => startRow(startsByIndex.get(i))); return; }
     try {
-      results[i] = withWarnings(i, () => classifyRow(p.ast, rows[i]));
+      results[i] = withWork(acct, () => withWarnings(i, () => classifyRow(p.ast, rows[i])));
       // "Plot as sequence" on y = f(x): points at whole x (Q18).
       if (rows[i].sequence && results[i].kind === 'cartesian') results[i].asSequence = true;
       const w = warningOf(i);
       if (w && results[i].kind !== 'error') results[i].warning = results[i].warning || w;
+      // Values worked out here say when the work ran out (curves say so as they are drawn).
+      const work = VALUE_KINDS.has(results[i].kind) ? workMessage(acct, 'value') : '';
+      if (work && !(results[i].warning || '').includes(work)) {
+        results[i].warning = results[i].warning ? `${results[i].warning}. ${work}` : work;
+      }
     } catch (e) {
       results[i] = { kind: 'error', error: errorOf(e) };
     }
@@ -1036,13 +1070,20 @@ export function analyse(rows, settings = {}, data = null) {
           if (n === 'x' || n === 'y') throw new ExprError(`${n} has no value here`, where.start, where.end);
         },
       });
-      const ex = withWarnings(null, () => expand(ast, listEnv));
+      // One round of Σ/Π work per answer (Phase 12a).
+      const acct = newWorkAccount();
+      const out = withWork(acct, () => {
+        const ex = withWarnings(null, () => expand(ast, listEnv));
+        if (ex.list) {
+          if (!allowList) throw new ExprError('This gives a list – a single number is needed here', 0, text.length);
+          return { list: ex.list.map((item) => (item.type === 'num' ? item.value : compile(item, ctx)([]))) };
+        }
+        return { value: compile(ex.node, ctx)([]) };
+      });
+      if (acct.exceeded) return { error: { message: workMessage(acct, 'answer'), start: 0, end: text.length } };
+      if (acct.tooMany) warnings.add(workMessage(acct, 'answer'));
       const warning = warnings.size ? [...warnings].join('. ') : undefined;
-      if (ex.list) {
-        if (!allowList) throw new ExprError('This gives a list – a single number is needed here', 0, text.length);
-        return { list: ex.list.map((item) => (item.type === 'num' ? item.value : compile(item, ctx)([]))), warning };
-      }
-      return { value: compile(ex.node, ctx)([]), warning };
+      return { ...out, warning };
     } catch (e) {
       return { error: explainUnknown(errorOf(e), text) };
     } finally {

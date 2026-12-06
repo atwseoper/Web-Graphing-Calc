@@ -10,6 +10,8 @@ import { h } from './dom.js';
 export function createShareConfirm({ backdrop }) {
   const dialog = backdrop.querySelector('.confirm-dialog');
   const summaryEl = h('p', { class: 'confirm-summary', id: 'confirm-summary' });
+  // A link over the size limits (Phase 12a) says what opening it would cut: counts only.
+  const cutEl = h('p', { class: 'confirm-cut', id: 'confirm-cut', hidden: true });
   const cancelBtn = h('button', { type: 'button', class: 'secondary-btn', onClick: () => finish('cancel') }, 'Cancel');
   const openBtn = h('button', { type: 'button', class: 'primary-btn', onClick: () => finish('open') }, 'Open');
   dialog.append(
@@ -17,10 +19,11 @@ export function createShareConfirm({ backdrop }) {
     h('p', { id: 'confirm-text' },
       'This link holds graphs and data from someone else. Only open it if you trust where it came from.'),
     summaryEl,
+    cutEl,
     h('p', { class: 'confirm-note' }, 'Opening it replaces what’s on screen. You can undo this.'),
     h('div', { class: 'confirm-actions' }, cancelBtn, openBtn),
   );
-  dialog.setAttribute('aria-describedby', 'confirm-text confirm-summary');
+  dialog.setAttribute('aria-describedby', 'confirm-text confirm-summary confirm-cut');
 
   let resolvePending = null;
   let returnFocus = null;
@@ -35,7 +38,8 @@ export function createShareConfirm({ backdrop }) {
     resolve(answer);
   }
 
-  function ask(summary) {
+  // cut: what opening it would cut to fit the size limits, in words, or ''.
+  function ask(summary, cut = '') {
     if (resolvePending) {
       // A second link while the dialog is open replaces the first.
       const previous = resolvePending;
@@ -46,6 +50,8 @@ export function createShareConfirm({ backdrop }) {
       returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     }
     summaryEl.textContent = `It contains ${summary}.`;
+    cutEl.textContent = cut ? `It’s over the size limits, so opening it cuts it down: ${cut}.` : '';
+    cutEl.hidden = !cut;
     backdrop.hidden = false;
     cancelBtn.focus();
     return new Promise((resolve) => { resolvePending = resolve; });

@@ -1,6 +1,6 @@
 // Entry point: wires state, analysis and the UI together.
 import { createStore } from './state/store.js';
-import { load, save } from './state/persist.js';
+import { loadWithCuts, save } from './state/persist.js';
 import { analyse } from './expr/model.js';
 import { createGraphView } from './ui/graph-view.js';
 import { createExprList } from './ui/expr-list.js';
@@ -30,6 +30,7 @@ import { createPointDrag } from './ui/point-drag.js';
 import { createSecantPlayer } from './ui/secant-play.js';
 import { createCobwebPlayer } from './ui/cobweb-play.js';
 import { openExample, frameView } from './state/examples.js';
+import { MAX_ROWS, anyCut, cutText } from './state/limits.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -41,7 +42,10 @@ const storage = (() => {
     return null;
   }
 })();
-const store = createStore(storage ? load(storage) : load({ getItem: () => null }));
+// Work saved before Phase 12 can be over the size limits: what was cut is said once the
+// page is up (below), never silently (D68).
+const loaded = loadWithCuts(storage || { getItem: () => null });
+const store = createStore(loaded.state);
 // The data is read when it's needed, so the Calc and Solve tabs always see the current
 // data sets; rows that use columns are worked out again when the data changes (below).
 const currentData = () => store.get().data;
@@ -85,11 +89,14 @@ $('btn-fit').addEventListener('click', () => graph.fit());
 
 // Deleting a folder that has rows asks whether to keep them (D74).
 const folderConfirm = createConfirm({ backdrop: $('folder-confirm') });
+const rowLimitToast = () => showToast(`${MAX_ROWS} rows is the limit, so nothing more can be added. Delete some rows to add others.`, { ms: 8000 });
 const exprList = createExprList({
   listEl: $('expr-list'),
   addBtn: $('btn-add-row'),
   addNoteBtn: $('btn-add-note'),
   addFolderBtn: $('btn-add-folder'),
+  limitEl: $('row-limit'),
+  onLimit: rowLimitToast,
   store,
   graph,
   secantPlayer,
@@ -111,6 +118,7 @@ pointDrag.onStart((rowIds) => rowIds.forEach((id) => exprList.stopPlaying(id)));
 // to the graph, frame the solutions and select the first curve so its points show.
 function showOnGraph(result) {
   let firstId = null;
+  let full = false;
   store.update((s) => {
     const rows = [...s.rows];
     let nextId = s.nextId;
@@ -124,6 +132,10 @@ function showOnGraph(result) {
         if (firstId === null) firstId = rows[i].id;
         continue;
       }
+      if (rows.length >= MAX_ROWS) { // the list is full (Phase 12a)
+        full = true;
+        break;
+      }
       const row = newRow(nextId++, nextColor(rows), text);
       rows.splice(at++, 0, row);
       if (firstId === null) firstId = row.id;
@@ -134,9 +146,12 @@ function showOnGraph(result) {
   });
   if (result.frame) graph.frameX(result.frame[0], result.frame[1]);
   if (firstId !== null) graph.select(firstId);
+  if (full) rowLimitToast();
 }
 
 graph.onViewChange(debounce(() => exprList.refresh(), 250));
+// A row that ran out of Σ/Π work while being drawn says so under it (Phase 12a).
+graph.onWorkWarnings(() => exprList.refresh());
 // Short graph area (sheet pulled up): zoom buttons in a row so they clear the top ones.
 new ResizeObserver(([entry]) => {
   $('graph').classList.toggle('is-short', entry.contentRect.height < 330);
@@ -171,7 +186,7 @@ const dataPanel = createDataPanel({
 
 const calc = createCalcPanel({
   historyEl: $('calc-history'), input: $('calc-input'), equalsBtn: $('calc-equals'),
-  clearBtn: $('calc-clear'), emptyEl: $('calc-empty'), store, getAnalysis,
+  clearBtn: $('calc-clear'), emptyEl: $('calc-empty'), countEl: $('calc-count'), store, getAnalysis,
 });
 
 const buildMeta = document.querySelector('meta[name="build-info"]');
@@ -218,18 +233,22 @@ document.addEventListener('keydown', (e) => {
 }, true);
 
 // ---- share, save and open -------------------------------------------------------------------
-// Said when an opened project's list positions were converted to this device's setting (D61).
+// Said when an opened project's list positions were converted to this device's setting
+// (D61), and when it was over the size limits and had parts cut (Phase 12a, D68).
 function shiftedNote(r) {
-  if (!r.shifted) return '';
-  return ` · list positions now count from ${store.get().settings.listIndex === '0' ? '0' : '1'}`;
+  let note = '';
+  if (r.shifted) note += ` · list positions now count from ${store.get().settings.listIndex === '0' ? '0' : '1'}`;
+  if (anyCut(r.cuts)) note += ` · cut to fit the size limits: ${cutText(r.cuts)}`;
+  return note;
 }
 
-function applyOpened(next, message) {
+function applyOpened(next, message, opened = null) {
   undoHistory.seal();
   store.update(() => next);
   undoHistory.seal();
   graph.useView(next.view);
-  showToast(message, { action: { label: 'Undo', onClick: undo } });
+  // A toast that lists what was cut stays long enough to read.
+  showToast(message, { action: { label: 'Undo', onClick: undo }, ms: opened && anyCut(opened.cuts) ? 15000 : 6000 });
 }
 
 const shareMenu = createShareMenu({
@@ -264,10 +283,10 @@ async function openFromHash() {
   }
   if (seq !== linkSeq) return; // a newer link arrived while this one was decoding
   folderConfirm.cancel(); // one question at a time: a folder's delete question is cancelled
-  if (await shareConfirm.ask(projectSummary(checked.state)) !== 'open') return;
+  if (await shareConfirm.ask(projectSummary(checked.state), cutText(checked.cuts)) !== 'open') return;
   // Merge with the work as it is now (it may have changed while the dialog was open).
   const r = openProject(store.get(), json);
-  if (r.state) applyOpened(r.state, `Opened a shared graph${shiftedNote(r)}`);
+  if (r.state) applyOpened(r.state, `Opened a shared graph${shiftedNote(r)}`, r);
 }
 window.addEventListener('hashchange', openFromHash);
 setUpInstall();
@@ -468,4 +487,7 @@ store.subscribe((state, prev) => {
 
 renderAll(store.get());
 syncInputModes();
+if (anyCut(loaded.cuts)) {
+  showToast(`Your saved work was cut to fit the size limits: ${cutText(loaded.cuts)}.`, { ms: 15000 });
+}
 openFromHash();

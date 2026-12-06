@@ -156,9 +156,32 @@ function merge(node, kids, vals, make, c) {
   if (lengths.size > 1) {
     c.env.warn(`The lists have different lengths (${[...lengths].sort((a, b) => a - b).join(' and ')}), so the first ${n} element${n === 1 ? '' : 's'} of each are used`);
   }
+  // A fixed part shared by every element ([1...100] + Σ(1/k², k, 1, 10⁵)) is worked out
+  // once, not once per element: with the Σ/Π work budget (Phase 12a) that is the difference
+  // between 10⁵ terms and 10⁷.
+  const shared = vals.map((v) => (v.l || n < 2 ? v.s : once(v.s, c)));
   const out = new Array(n);
-  for (let k = 0; k < n; k++) out[k] = fold(make(vals.map((v) => (v.l ? v.l[k] : v.s))), c);
+  for (let k = 0; k < n; k++) out[k] = fold(make(vals.map((v, i) => (v.l ? v.l[k] : shared[i]))), c);
   return L(out, names);
+}
+
+// A part that doesn't vary, as a number when it can be worked out now; otherwise unchanged
+// (it names something that varies with x, or isn't defined: compiling it says so).
+function once(node, c) {
+  if (node.type === 'num' || varies(node, c) || !referencesSeries(node)) return node;
+  try {
+    const value = c.env.constant(node);
+    return typeof value === 'number' ? numAt(value, node) : node;
+  } catch {
+    return node;
+  }
+}
+
+// Only parts with a Σ or Π are worth working out early; anything else is cheap.
+function referencesSeries(node) {
+  if (!node || typeof node !== 'object') return false;
+  if (node.type === 'series') return true;
+  return kidsOf(node).some(referencesSeries);
 }
 
 function elementwise(node, c) {

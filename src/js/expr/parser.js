@@ -44,6 +44,14 @@ import { tokenize } from './tokenizer.js';
 import { isFunctionName, INVERSE_OF, NO_INVERSE_HINT, SERIES } from './builtins.js';
 
 const BP = { add: 10, mul: 20, neg: 30, pow: 40, fact: 50, index: 60 };
+
+// How deeply an expression can nest (Phase 12a, D76). Every level counts – brackets,
+// function calls, powers, minus signs, and each term of a chain such as a + b + c + … or
+// x·x·x·… – because the code that walks an expression (compiling, derivatives, printing)
+// goes one level deeper for each, and past about 1,250–2,500 levels the browser runs out
+// of stack ("Maximum call stack size exceeded"). The deepest built-in example is 10.
+export const MAX_NESTING = 200;
+const TOO_DEEP = `Too deeply nested: over ${MAX_NESTING} levels (brackets, functions, powers, minus signs and each term of a long a + b + c + … all count). Split it into smaller definitions`;
 const COMPARISONS = new Set(['<', '>', '<=', '>=']);
 const STOPPERS = new Set([')', ',', '=', '}', ':', ']', '...']);
 const isCallable = (name) => isFunctionName(name) || SERIES.has(name);
@@ -91,7 +99,31 @@ export function parse(src, { graph = false } = {}) {
     result = { type: 'expr', expr: lhs };
   }
   p.expectEnd();
+  const deep = tooDeepNode(result);
+  if (deep) throw new ExprError(TOO_DEEP, deep.start ?? -1, deep.end ?? -1);
   return result;
+}
+
+// A node more than MAX_NESTING levels below the top, or null. Chains such as a + b + c are
+// built in a loop, not by recursion, so the parser's own limit (Parser.expr) can't see
+// them; this walk can. It uses its own stack, so it can't overflow either.
+function tooDeepNode(root) {
+  const stack = [[root, 0]];
+  while (stack.length) {
+    const [node, depth] = stack.pop();
+    if (depth > MAX_NESTING) return node;
+    for (const k of Object.keys(node)) {
+      const v = node[k];
+      if (!v || typeof v !== 'object') continue;
+      // Piecewise branches are plain { cond, value } objects: not a level of their own.
+      if (Array.isArray(v)) {
+        for (const item of v) if (item && typeof item === 'object') stack.push([item, item.type ? depth + 1 : depth]);
+      } else {
+        stack.push([v, v.type ? depth + 1 : depth]);
+      }
+    }
+  }
+  return null;
 }
 
 // dy/dx as typed. Implicit multiplication binds like * and /, left to right (D11), so
@@ -118,6 +150,7 @@ class Parser {
     this.allowCmp = false; // true while parsing the operands of a condition
     this.topCmp = false; // comparisons allowed at the top level (graph inequalities)
     this.depth = 0; // nesting inside brackets, function calls and braces
+    this.level = 0; // calls of expr() in progress: the parser's own recursion (MAX_NESTING)
     this.graph = false;
   }
 
@@ -164,7 +197,22 @@ class Parser {
     return t.type === 'name' || (t.type === 'op' && (t.value === '(' || t.value === '{' || t.value === '['));
   }
 
+  // Brackets, minus signs and powers recurse through here, so a limit here stops the
+  // parser itself running out of stack, with the same message as tooDeepNode.
   expr(minBp) {
+    if (this.level >= MAX_NESTING) {
+      const t = this.peek();
+      throw new ExprError(TOO_DEEP, t.start, t.end);
+    }
+    this.level++;
+    try {
+      return this.exprAt(minBp);
+    } finally {
+      this.level--;
+    }
+  }
+
+  exprAt(minBp) {
     let left = this.prefix();
     for (;;) {
       const t = this.peek();

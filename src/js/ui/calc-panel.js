@@ -3,10 +3,16 @@
 import { h, setHidden } from './dom.js';
 import { formatNumber } from '../expr/format.js';
 import { listText, countText } from '../expr/lists.js';
+import { attachCharCount } from './char-count.js';
+import { MAX_FIELD } from '../state/limits.js';
 
 const MAX_HISTORY = 100;
 
-export function createCalcPanel({ historyEl, input, equalsBtn, clearBtn, emptyEl, store, getAnalysis }) {
+export function createCalcPanel({
+  historyEl, input, equalsBtn, clearBtn, emptyEl, countEl = null, store, getAnalysis,
+}) {
+  // The line holds at most MAX_FIELD characters, with a count from 1,800 (Phase 12a).
+  const updateCount = countEl ? attachCharCount(input, countEl, MAX_FIELD) : () => {};
   let renderedLength = -1;
   let renderedFirst = null;
   const openLists = new Set(); // history positions whose whole list is shown
@@ -47,6 +53,7 @@ export function createCalcPanel({ historyEl, input, equalsBtn, clearBtn, emptyEl
       if (hist.length) {
         e.preventDefault();
         input.value = hist[hist.length - 1].input;
+        updateCount();
       }
     }
   });
@@ -74,10 +81,11 @@ export function createCalcPanel({ historyEl, input, equalsBtn, clearBtn, emptyEl
       const en = input.selectionEnd ?? s;
       // A list goes in as a list, when it is short enough to read; a long one as its expression.
       const insert = entry.list ? (entry.list.length <= 50 ? `[${entry.list.map((v) => String(v)).join(', ')}]` : `(${entry.input})`) : String(entry.value);
-      input.setRangeText(insert, s, en, 'end');
+      if (input.value.length - (en - s) + insert.length <= MAX_FIELD) input.setRangeText(insert, s, en, 'end');
     } else {
       input.value = entry.input;
     }
+    updateCount();
     input.focus();
   });
 

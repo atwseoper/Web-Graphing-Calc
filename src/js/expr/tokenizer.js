@@ -23,12 +23,23 @@ const UNICODE_NAMES = {
 const SUPERSCRIPTS = { '²': '2', '³': '3' };
 
 const WORD_LIST = Object.keys(WORDS).sort((a, b) => b.length - a.length);
+// Words are matched in a window this long, lowercased, so reading a letter costs the same
+// however long the text is (Phase 12a: lowercasing the rest of the text for every letter
+// made a long row quadratic – 32,000 letters took 0.3 s). Lowercasing never shortens text,
+// so the window always covers the longest word.
+const MAX_WORD = WORD_LIST[0].length;
+// The words that can start with each (lowercase) character, longest first.
+const WORDS_BY_FIRST = new Map();
+for (const w of WORD_LIST) {
+  if (!WORDS_BY_FIRST.has(w[0])) WORDS_BY_FIRST.set(w[0], []);
+  WORDS_BY_FIRST.get(w[0]).push(w);
+}
 
 function isDigit(c) {
   return c >= '0' && c <= '9';
 }
 function isLetter(c) {
-  return /\p{L}/u.test(c);
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c > '\x7f' && /\p{L}/u.test(c));
 }
 
 export function tokenize(src) {
@@ -115,8 +126,8 @@ export function tokenize(src) {
     }
 
     if (isLetter(c)) {
-      const rest = src.slice(i).toLowerCase();
-      const word = WORD_LIST.find((w) => rest.startsWith(w));
+      const rest = src.slice(i, i + MAX_WORD).toLowerCase();
+      const word = (WORDS_BY_FIRST.get(rest[0]) || []).find((w) => rest.startsWith(w));
       if (word) {
         push('name', WORDS[word], i, i + word.length);
         i += word.length;

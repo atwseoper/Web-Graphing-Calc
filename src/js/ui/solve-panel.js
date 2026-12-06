@@ -4,12 +4,16 @@
 import { h, setText, setHidden } from './dom.js';
 import { formatNumber } from '../expr/format.js';
 import { solveEquation, solvePolynomial, solveSystem, polynomialText } from '../expr/solve.js';
+import { createCharCount, renderCharCount } from './char-count.js';
+import { MAX_FIELD, MAX_SYSTEM } from '../state/limits.js';
 
 const ERROR_DELAY = 900;
 const MODES = [['equation', 'Equation'], ['polynomial', 'Polynomial'], ['system', 'System']];
 const MINUS = '−';
+// Every input stops at MAX_FIELD characters (D68, Phase 12a).
 const INPUT_ATTRS = {
   type: 'text', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', 'data-keypad': '',
+  maxlength: String(MAX_FIELD),
 };
 const fmt = (v, sig = 12) => formatNumber(v, sig);
 const small = (v) => formatNumber(v, 2);
@@ -45,6 +49,7 @@ export function createSolvePanel({ root, store, getAnalysis, onShowOnGraph }) {
 
   // ---- equation -------------------------------------------------------------------------------
   const eqInput = h('input', { class: 'solve-input', ...INPUT_ATTRS, 'aria-label': 'Equation', placeholder: 'e.g. x^3 − 2x = 5', enterkeyhint: 'done' });
+  const eqCount = createCharCount();
   eqInput.addEventListener('input', () => { typed(); update({ equation: eqInput.value }); });
   const forBox = h('div', { class: 'solve-for', hidden: true });
   forBox.addEventListener('click', (e) => {
@@ -61,12 +66,13 @@ export function createSolvePanel({ root, store, getAnalysis, onShowOnGraph }) {
   const rangeRow = h('div', { class: 'an-row solve-range' }, h('span', { class: 'an-label' }, 'Search'), rangeVar, h('span', { class: 'an-label' }, 'from'), fromInput, h('span', { class: 'an-label' }, 'to'), toInput);
   const eqSection = h('section', { class: 'solve-section' },
     h('label', { class: 'field-label' }, 'Equation', eqInput),
-    forBox, givenBox, rangeRow);
+    eqCount, forBox, givenBox, rangeRow);
 
   // ---- polynomial -----------------------------------------------------------------------------
   const polyInput = h('input', { class: 'solve-input', ...INPUT_ATTRS, 'aria-label': 'Polynomial', placeholder: 'e.g. x^3 − 6x^2 + 11x − 6', enterkeyhint: 'done' });
   polyInput.addEventListener('input', () => { typed(); update({ polynomial: polyInput.value }); });
-  const polySection = h('section', { class: 'solve-section' }, h('label', { class: 'field-label' }, 'Polynomial (= 0), or an equation', polyInput));
+  const polyCount = createCharCount();
+  const polySection = h('section', { class: 'solve-section' }, h('label', { class: 'field-label' }, 'Polynomial (= 0), or an equation', polyInput), polyCount);
 
   // ---- system ---------------------------------------------------------------------------------
   const sysList = h('ol', { class: 'sys-list' });
@@ -75,7 +81,7 @@ export function createSolvePanel({ root, store, getAnalysis, onShowOnGraph }) {
     type: 'button', class: 'text-btn',
     onClick: () => {
       const sys = store.get().solve.system;
-      if (sys.length >= 12) return;
+      if (sys.length >= MAX_SYSTEM) return;
       update({ system: [...sys, ''] });
       requestAnimationFrame(() => sysInputs[sys.length] && sysInputs[sys.length].focus());
     },
@@ -111,8 +117,9 @@ export function createSolvePanel({ root, store, getAnalysis, onShowOnGraph }) {
       },
     }, '×');
     const err = h('div', { class: 'expr-status is-error', hidden: true });
-    const li = h('li', { class: 'sys-item' }, h('div', { class: 'sys-line' }, input, del), err);
-    return { li, input, del, err };
+    const count = createCharCount();
+    const li = h('li', { class: 'sys-item' }, h('div', { class: 'sys-line' }, input, del), count, err);
+    return { li, input, del, err, count };
   }
   const sysEls = [];
 
@@ -159,6 +166,8 @@ export function createSolvePanel({ root, store, getAnalysis, onShowOnGraph }) {
     setHidden(sysSection, solve.mode !== 'system');
     syncInput(eqInput, solve.equation);
     syncInput(polyInput, solve.polynomial);
+    renderCharCount(eqCount, solve.equation.length, MAX_FIELD);
+    renderCharCount(polyCount, solve.polynomial.length, MAX_FIELD);
     syncInput(fromInput, solve.from);
     syncInput(toInput, solve.to);
     renderSystemInputs(solve.system);
@@ -342,6 +351,7 @@ export function createSolvePanel({ root, store, getAnalysis, onShowOnGraph }) {
       const el = sysEls[i];
       if (el.li.parentNode !== sysList) sysList.append(el.li);
       syncInput(el.input, t);
+      renderCharCount(el.count, t.length, MAX_FIELD);
       el.input.placeholder = i === 0 ? 'e.g. 2x + 3y = 5' : i === 1 ? 'e.g. x − y = 1' : '';
       el.del.hidden = system.length <= 1;
     });

@@ -8,6 +8,8 @@ import { formatNumber } from '../expr/format.js';
 import { formatCell } from '../data/number.js';
 import { PRESETS, paramLabel, modelSource, equationText, centredEquationText } from '../fit/models.js';
 import { newFit, nextColor, usedColors } from '../state/defaults.js';
+import { createCharCount, renderCharCount } from './char-count.js';
+import { MAX_FIELD, MAX_CUSTOM_MODEL } from '../state/limits.js';
 
 // Models offered in the picker, in order.
 export const MODEL_CHOICES = ['line', 'poly', 'exp', 'power', 'log', 'logistic', 'sin', 'gauss', 'custom'];
@@ -17,6 +19,8 @@ const MAX_FITS = 8;
 const INPUT_ATTRS = {
   type: 'text', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', 'data-keypad': '',
 };
+// A custom model holds at most MAX_CUSTOM_MODEL characters (a count from 450), a starting
+// value MAX_FIELD (D68, Phase 12a).
 const ERROR_DELAY = 900;
 const MINUS = '−';
 
@@ -86,7 +90,10 @@ export function createFitPanel({ store, getAnalysis, fitCache, onSendToGraph }) 
       const set = current.set;
       updateSet(set.id, (s) => ({ ...s, fits: s.fits.filter((f) => f.id !== fit.id) }));
     });
-    c.custom = h('input', { class: 'solve-input fit-custom', ...INPUT_ATTRS, 'aria-label': 'Model: y =', placeholder: 'e.g. a + b sin(x) + c cos(x)', enterkeyhint: 'done' });
+    c.custom = h('input', {
+      class: 'solve-input fit-custom', ...INPUT_ATTRS, maxlength: String(MAX_CUSTOM_MODEL), 'aria-label': 'Model: y =', placeholder: 'e.g. a + b sin(x) + c cos(x)', enterkeyhint: 'done',
+    });
+    c.customCount = createCharCount();
     // Fitting a custom model can take a moment, so it is fitted after a pause in typing.
     const commit = () => {
       clearTimeout(c.commitTimer);
@@ -94,6 +101,7 @@ export function createFitPanel({ store, getAnalysis, fitCache, onSendToGraph }) 
       if (f && f.custom !== c.custom.value) updateFit(fit.id, { custom: c.custom.value });
     };
     c.custom.addEventListener('input', () => {
+      renderCharCount(c.customCount, c.custom.value.length, MAX_CUSTOM_MODEL);
       typedAt.set(fit.id, Date.now());
       clearTimeout(c.commitTimer);
       c.commitTimer = setTimeout(commit, COMMIT_DELAY);
@@ -102,7 +110,7 @@ export function createFitPanel({ store, getAnalysis, fitCache, onSendToGraph }) 
     c.custom.addEventListener('blur', commit);
     c.custom.addEventListener('keydown', (e) => { if (e.key === 'Enter') commit(); });
     c.custom.addEventListener('keypad-enter', commit);
-    c.customRow = h('label', { class: 'fit-custom-row' }, h('span', { class: 'fit-y' }, 'y ='), c.custom);
+    c.customRow = h('div', {}, h('label', { class: 'fit-custom-row' }, h('span', { class: 'fit-y' }, 'y ='), c.custom), c.customCount);
     c.customHelp = h('p', { class: 'an-note' }, 'Use x and any other letters as parameters to fit. Letters defined in the Graph tab are fixed numbers.');
     c.formula = h('div', { class: 'fit-formula' });
     c.error = h('div', { class: 'expr-status is-error fit-error', 'aria-live': 'polite' });
@@ -161,6 +169,7 @@ export function createFitPanel({ store, getAnalysis, fitCache, onSendToGraph }) 
     setHidden(c.customRow, !isCustom);
     setHidden(c.customHelp, !isCustom || !!c.result);
     if (isCustom && document.activeElement !== c.custom && c.custom.value !== fit.custom) c.custom.value = fit.custom;
+    if (isCustom) renderCharCount(c.customCount, c.custom.value.length, MAX_CUSTOM_MODEL);
 
     // Errors wait for a pause in typing (D12).
     const typing = isCustom && document.activeElement === c.custom && Date.now() - (typedAt.get(fit.id) || 0) < ERROR_DELAY;
@@ -270,7 +279,7 @@ export function createFitPanel({ store, getAnalysis, fitCache, onSendToGraph }) 
       c.startInputs.clear();
       const rows = params.map((p) => {
         const input = h('input', {
-          class: 'mini-input', type: 'text', inputmode: 'decimal', autocomplete: 'off',
+          class: 'mini-input', type: 'text', inputmode: 'decimal', autocomplete: 'off', maxlength: String(MAX_FIELD),
           'aria-label': `Starting value for ${paramLabel(p)}`, placeholder: 'auto',
         });
         input.addEventListener('change', () => {

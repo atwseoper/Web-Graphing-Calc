@@ -11,7 +11,8 @@
 //   'undefined' f or one of its derivatives is undefined at x0 (ln x at 0, √x at 0,
 //               |x| at 0, a jump of floor or of a piecewise function); `order` is the
 //               first that fails, as far as is known
-//   'complex'   too much work (a Σ with very many terms)
+//   'complex'   too much work (a Σ with very many terms, or more Σ/Π work than the
+//               budget allows, work.js – Phase 12a)
 //
 // How: Taylor-mode differentiation. Every part of the expression is worked out as a
 // truncated power series in (x − x0) – n + 1 coefficients – using the standard
@@ -24,9 +25,15 @@ import { realPow, lnGamma, roundHalfAway } from '../numerics/special.js';
 import { normalCdf, tCdfAt, chi2Cdf } from '../numerics/distributions.js';
 import { exactSeries } from './taylor-exact.js';
 import { factorialOf } from '../numerics/rational.js';
+import { chargeWork, newWorkAccount, withWork } from './work.js';
 
 export const TAYLOR_MAX_DEGREE = 30;
 const MAX_SERIES_TERMS = 10000;
+// Work charged for one term of a Σ or Π (work.js, Phase 12a): series arithmetic costs up to
+// O(n²) per operation, so a term of degree 30 counts as about 100 terms of a compiled sum
+// (both are then about 3 µs). The exact pass (taylor-exact.js), in BigInt fractions, is
+// about 40 times slower and charges (n + 1)²·4.
+const termCost = (n) => Math.ceil((n + 1) ** 2 / 10);
 const DISPLAY = {
   ncr: 'nCr', npr: 'nPr', invnorm: 'invNorm', invt: 'invT', binompdf: 'binompdf', binomcdf: 'binomcdf',
   poissonpdf: 'poissonpdf', poissoncdf: 'poissoncdf',
@@ -50,7 +57,8 @@ export function taylor(ast, env, x0, n, { x0Exact = null } = {}) {
     if (!s.every(Number.isFinite)) {
       return { ok: false, reason: 'undefined', order: s.findIndex((v) => !Number.isFinite(v)) };
     }
-    let exact = x0Exact ? exactSeries(ast, env, x0Exact, n) : null;
+    // The exact pass has a budget of its own: running out only means decimals are shown.
+    let exact = x0Exact ? withWork(newWorkAccount(), () => exactSeries(ast, env, x0Exact, n)) : null;
     // A check on the exact pass: it must agree with the decimal one.
     if (exact && !exact.every((r, k) => agrees(r.toNumber(), s[k], s))) exact = null;
     return { ok: true, coeffs: s, exact, x0Exact: exact ? x0Exact : null };
@@ -517,6 +525,7 @@ class SeriesEval {
     const lo = Math.round(from[0]);
     const hi = Math.round(to[0]);
     if (hi - lo + 1 > MAX_SERIES_TERMS) throw new NoSeries('complex');
+    if (hi >= lo && !chargeWork((hi - lo + 1) * termCost(this.n))) throw new NoSeries('complex');
     const isProd = node.op === 'prod';
     let acc = this.const(isProd ? 1 : 0);
     for (let k = lo; k <= hi; k++) {

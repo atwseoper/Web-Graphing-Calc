@@ -15,8 +15,9 @@
 import { ExprError } from './errors.js';
 import { FUNCTIONS, CONSTANTS, isConstantName } from './builtins.js';
 import { factorial, realPow } from '../numerics/special.js';
-
-const MAX_SERIES_TERMS = 1e6;
+import {
+  MAX_SERIES_TERMS, chargeWork, hasWorkAccount, newWorkAccount, noteTooManyTerms, withWork, workExceeded,
+} from './work.js';
 
 export function compile(node, ctx) {
   const c = compileNode(node, ctx);
@@ -177,19 +178,28 @@ function propagateUsed(child, ctx, except) {
   for (const u of child.used) if (u !== except) ctx.used.add(u);
 }
 
+// Σ and Π (Phase 2), with the work budget (Phase 12a, work.js): each evaluation charges its
+// number of terms to the account in force, and gives NaN once that has run out.
 function compileSeries(node, ctx) {
-  const from = compileNode(node.from, ctx).fn;
-  const to = compileNode(node.to, ctx).fn;
+  const fromC = compileNode(node.from, ctx);
+  const toC = compileNode(node.to, ctx);
+  const from = fromC.fn;
+  const to = toC.fn;
   const { child, index, size } = withSlot(ctx, node.index);
   const body = compileNode(node.body, child).fn;
   propagateUsed(child, ctx, node.index);
   const isSum = node.op === 'sum';
   const buf = new Array(size).fill(0);
-  return dynamic((fr) => {
+  const run = (fr) => {
     const a = Math.ceil(from(fr) - 1e-9);
     const b = Math.floor(to(fr) + 1e-9);
     if (!Number.isFinite(a) || !Number.isFinite(b)) return NaN;
-    if (b - a + 1 > MAX_SERIES_TERMS) return NaN;
+    const n = b - a + 1;
+    if (n > MAX_SERIES_TERMS) {
+      noteTooManyTerms();
+      return NaN;
+    }
+    if (n > 0 && !chargeWork(n)) return NaN;
     for (let i = 0; i < index; i++) buf[i] = fr[i];
     let acc = isSum ? 0 : 1;
     for (let k = a; k <= b; k++) {
@@ -198,7 +208,34 @@ function compileSeries(node, ctx) {
       acc = isSum ? acc + v : acc * v;
     }
     return acc;
-  });
+  };
+  // A series worked out with no account open (outside every round) gets one of its own,
+  // which the series inside it share.
+  const fn = (fr) => (hasWorkAccount() ? run(fr) : withWork(newWorkAccount(), () => run(fr)));
+  // A series that depends on nothing that varies (fixed limits, and a body that uses only its
+  // own counting letter) is worked out once, now: y = x + Σ(1/k², k, 1, 10⁵) costs its
+  // terms once, not at every point of the curve. It is left to work out later if that fails
+  // (the budget ran out, too many terms, or something it calls isn't ready yet), so the
+  // round that evaluates it says why.
+  if (fromC.constant && toC.constant && ![...child.used].some((u) => u !== node.index)) {
+    const folded = foldSeries(fn);
+    if (folded !== null) return constant(folded);
+  }
+  return dynamic(fn);
+}
+
+// Its value, or null to leave it to be worked out later. The terms are charged to the round
+// this compile is part of, if any, so compiling many such series (a list of 10,000
+// elements) stays bounded too; once that round has run out, nothing more is tried.
+function foldSeries(fn) {
+  if (workExceeded()) return null;
+  let value;
+  try {
+    value = fn([]);
+  } catch {
+    return null;
+  }
+  return Number.isNaN(value) || workExceeded() ? null : value;
 }
 
 // ---- numeric derivative ---------------------------------------------------------------------

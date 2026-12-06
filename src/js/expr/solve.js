@@ -14,10 +14,20 @@ import { findRoots } from '../numerics/roots.js';
 import { polyRoots } from '../numerics/poly.js';
 import { solveLinearSystem } from '../numerics/linalg.js';
 import { solveNonlinear } from '../numerics/nlsolve.js';
+import { newWorkAccount, withWork, workMessage } from './work.js';
 
 const AUTO_RANGES = [[-10, 10], [-1000, 1000], [-1e6, 1e6]];
 const MAX_UNKNOWNS = 12;
 const MAX_NONLINEAR_UNKNOWNS = 6;
+
+// Each solve is one round of Σ/Π work (Phase 12a, work.js): running out is an error that
+// says so, rather than a search that finds nothing.
+function budgeted(fn) {
+  const acct = newWorkAccount();
+  const result = withWork(acct, fn);
+  if (acct.exceeded) return { error: { message: workMessage(acct, 'solve'), start: -1, end: -1 } };
+  return result;
+}
 
 function fail(e) {
   if (e instanceof ExprError) return { error: { message: e.message, start: e.start, end: e.end } };
@@ -43,6 +53,9 @@ const listNames = (names) => (names.length <= 1 ? names.join('') : `${names.slic
 //   { unknowns, solveFor, needs: [names], givenErrors: { name: message },
 //     roots: [{ x, residual, iterations, tangential }], range: [a, b], auto, graph, frame }
 export function solveEquation(analysis, text, options = {}) {
+  return budgeted(() => solveEquationIn(analysis, text, options));
+}
+function solveEquationIn(analysis, text, options) {
   if (!text.trim()) return { empty: true };
   let eq;
   try {
@@ -164,6 +177,9 @@ function frameAround(xs, fallback) {
 // Returns { error } or { variable, degree, coefficients (ascending), roots, iterations,
 // converged, text (expanded form), graph, frame }.
 export function solvePolynomial(analysis, text) {
+  return budgeted(() => solvePolynomialIn(analysis, text));
+}
+function solvePolynomialIn(analysis, text) {
   if (!text.trim()) return { empty: true };
   let eq;
   try {
@@ -230,6 +246,9 @@ export function orderUnknowns(names) {
 // Returns { error, index? } or { unknowns, status: 'unique'|'none'|'infinite',
 //   values?, residual?, relations?, nearlySingular?, graph, frame }.
 export function solveSystem(analysis, texts) {
+  return budgeted(() => solveSystemIn(analysis, texts));
+}
+function solveSystemIn(analysis, texts) {
   const items = texts.map((t, index) => ({ t, index })).filter((e) => e.t.trim());
   if (!items.length) return { empty: true };
   const eqs = [];

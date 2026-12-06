@@ -94,6 +94,10 @@ export function createKeypad({ el, getTarget, onSystemKeyboard, onHide }) {
     const caret = text.indexOf('|');
     const clean = text.replace('|', '');
     const selected = target.value.slice(start, end);
+    // Like typing, a key does nothing once the field is full (its maxlength, Phase 12a);
+    // wrapping a selection keeps it, so only the added characters count.
+    const added = caret >= 0 && selected ? clean.length : clean.length - selected.length;
+    if (target.maxLength > 0 && target.value.length + added > target.maxLength) return;
     if (caret >= 0 && selected) {
       // Wrap the selection: sin(|) around "x" -> sin(x)
       const wrapped = clean.slice(0, caret) + selected + clean.slice(caret);
