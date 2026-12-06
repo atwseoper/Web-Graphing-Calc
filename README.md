@@ -4,7 +4,7 @@ A modern 2D graphing calculator that ships as **one self-contained HTML file**. 
 
 **Live:** https://atwseoper.github.io/Web-Graphing-Calc/
 
-Status: version 2.0. Phases 0–4 (graphing, analysis and solving, data and curve fitting, polish and extras) are complete, Phase 5 makes the installed app work offline and has shared links ask before they open, Phase 6 adds draggable points, Riemann sums, Taylor polynomials and secant → tangent, Phase 7 adds log axes and statistics, Phase 8 reads data points off a photo of a graph, Phase 9 adds lists, curve families and sequences, and Phase 10 adds notes, folders and a gallery of examples. Phases 11–14 come from a code review: Phase 11 fixed answers that could be wrong without a warning, and Phase 12 keeps the page responsive with huge or hostile input and says when work can't be saved. Phases 13 (broader tests) and 14 (structure) are next. See [docs/DESIGN.md](docs/DESIGN.md) for the full design, feature list and roadmap.
+Status: version 2.0. Phases 0–4 (graphing, analysis and solving, data and curve fitting, polish and extras) are complete, Phase 5 makes the installed app work offline and has shared links ask before they open, Phase 6 adds draggable points, Riemann sums, Taylor polynomials and secant → tangent, Phase 7 adds log axes and statistics, Phase 8 reads data points off a photo of a graph, Phase 9 adds lists, curve families and sequences, and Phase 10 adds notes, folders and a gallery of examples. Phases 11–14 come from a code review: Phase 11 fixed answers that could be wrong without a warning, Phase 12 keeps the page responsive with huge or hostile input and says when work can't be saved, and Phase 13 broadened the tests (answers checked against independent ones over random cases, 35 NIST regression problems, and the views' logic moved into tested modules). Phase 14 (structure) is next, and Phase 15 will fix what Phase 13's tests found (repeated polynomial roots, very narrow integrand features). See [docs/DESIGN.md](docs/DESIGN.md) for the full design, feature list and roadmap.
 
 ## Features
 
@@ -41,9 +41,9 @@ Every push to `main` runs the tests, builds the file and deploys it to GitHub Pa
 
 ```
 src/            index.html shell, styles/, js/ (ES modules), examples/ (built-in example projects, inlined by the build)
-tests/          unit tests for pure (DOM-free) modules
+tests/          unit tests for pure (DOM-free) modules; tests/nist/ holds the NIST StRD data
 build/          zero-dependency bundler, build script and dev server
-docs/           design document
+docs/           design document (DESIGN.md) and the manual test checklist (TESTING.md)
 ```
 
 `src/sw.js` is the one file outside the single page: a tiny service worker (not bundled) that the Pages site serves beside the page so the installed app starts offline. The build stamps it with the build info and a hash of the page. `graphcalc.html` works the same without it, and skips it when opened from disk or from the dev server.

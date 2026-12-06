@@ -28,6 +28,10 @@ import {
 import { dataBounds } from '../data/table.js';
 import { setHistogram, boxPlot, columnValues } from '../data/summary.js';
 import { formatCoordinate, formatNumber } from '../expr/format.js';
+import { isPlottable, isFunctionOfX, fieldValue } from '../expr/panel.js';
+import {
+  movedPast, startPinch as pinchFrom, pinchViewport, afterPinch, isDoubleTap, wheelZoom,
+} from '../plot/gestures.js';
 import { pointsOfInterest } from '../numerics/analysis.js';
 import { contour, regionRects, snapToCurve } from '../plot/implicit.js';
 import { solutionThrough } from '../numerics/ode.js';
@@ -37,13 +41,10 @@ import {
   newWorkAccount, withWork, workExceeded, workMessage,
 } from '../expr/work.js';
 
-const PLOTTABLE = new Set(['cartesian', 'cartesian-x', 'polar', 'parametric', 'point', 'function', 'implicit', 'inequality', 'slope', 'family', 'points', 'sequence']);
 const REGION_ALPHA = 0.16;
 const SLOPE_SPACING = 30; // px between slope-field marks
 const FILL_EDGE = 10; // px beyond the canvas edge that fills reach
 const STRICT_DASH = [8, 6]; // edges of < and > regions are dashed, like on paper
-const TAP_SLOP = 8; // px of movement still counted as a tap
-const DOUBLE_TAP_MS = 320;
 const POI_NAMES = {
   root: 'Root', max: 'Maximum', min: 'Minimum', 'y-intercept': 'y-intercept', intersection: 'Intersection',
 };
@@ -70,23 +71,6 @@ export function familyShade(hex, k, n) {
   const t = k / (n - 1) - 0.5;
   const light = Math.min(0.82, Math.max(0.2, l + t * 0.4));
   return `hsl(${hue.toFixed(1)}, ${(sat * 100).toFixed(1)}%, ${(light * 100).toFixed(1)}%)`;
-}
-
-export function isPlottable(result) {
-  return !!result && PLOTTABLE.has(result.kind) && (result.kind !== 'function' || !!result.f) && !result.domainError;
-}
-
-// y = f(x) rows (including f(x) = … definitions in x) that analysis works on.
-// (A function of another letter plotted as a sequence, v(n) = 1/n, isn't: Phase 9b.)
-export function isFunctionOfX(result) {
-  return !!result && (result.kind === 'cartesian' || (result.kind === 'function' && !!result.f && !!result.body));
-}
-
-// Evaluate an optional number field of a row ('' -> null).
-export function fieldValue(analysis, text) {
-  if (!text || !text.trim()) return null;
-  const r = analysis.evaluate(text);
-  return !r.error && Number.isFinite(r.value) ? r.value : null;
 }
 
 export function createGraphView({
@@ -1304,12 +1288,7 @@ export function createGraphView({
 
   function startPinch() {
     const [a, b] = [...pointers.values()];
-    gesture = {
-      type: 'pinch',
-      vp0: vp,
-      mid0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
-      dist0: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)),
-    };
+    gesture = pinchFrom(vp, a, b);
   }
 
   canvas.addEventListener('pointerdown', (e) => {
@@ -1374,15 +1353,12 @@ export function createGraphView({
     if (gesture.type === 'pinch' && pointers.size >= 2) {
       interacting = true;
       const [a, b] = [...pointers.values()];
-      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      const factor = Math.hypot(a.x - b.x, a.y - b.y) / gesture.dist0;
-      const zoomed = zoomAt(gesture.vp0, gesture.mid0.x, gesture.mid0.y, factor);
-      setViewport(panBy(zoomed, mid.x - gesture.mid0.x, mid.y - gesture.mid0.y));
+      setViewport(pinchViewport(gesture, a, b));
       return;
     }
     const dx = p.x - gesture.start.x;
     const dy = p.y - gesture.start.y;
-    if (!gesture.moved && Math.hypot(dx, dy) > (gesture.type === 'point' ? 2 : TAP_SLOP)) gesture.moved = true;
+    if (!gesture.moved && movedPast(gesture.type, gesture.start, p)) gesture.moved = true;
     if (gesture.type === 'point') {
       if (!gesture.moved) return;
       interacting = true;
@@ -1414,13 +1390,9 @@ export function createGraphView({
       requestDraw(); // now work out the points of interest for the new view
     }
     if (gesture && gesture.type === 'pinch') {
-      if (pointers.size === 1) {
-        // Continue as a pan with the remaining finger.
-        const [rest] = pointers.values();
-        gesture = { type: 'pan', vp0: vp, start: rest, time: e.timeStamp, moved: true };
-      } else if (pointers.size === 0) {
-        gesture = null;
-      }
+      // With one finger left, continue as a pan.
+      const next = afterPinch(vp, [...pointers.values()], e.timeStamp);
+      if (next !== undefined) gesture = next;
       return;
     }
     if (pointers.size > 0 || !gesture) return;
@@ -1442,7 +1414,7 @@ export function createGraphView({
       poiSel = null;
       select(null);
     }
-    if (lastTap && e.timeStamp - lastTap.time < DOUBLE_TAP_MS && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 30) {
+    if (isDoubleTap(lastTap, e.timeStamp, p)) {
       lastTap = null;
       trace = null;
       setViewport(zoomAt(vp, p.x, p.y, 2));
@@ -1456,15 +1428,13 @@ export function createGraphView({
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const p = localPoint(e);
-    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
-    const k = e.ctrlKey ? 0.01 : 0.0015; // ctrlKey = trackpad pinch
     interacting = true;
     clearTimeout(wheelTimer);
     wheelTimer = setTimeout(() => {
       interacting = false;
       requestDraw();
     }, 160);
-    setViewport(zoomAt(vp, p.x, p.y, Math.exp(-e.deltaY * unit * k)));
+    setViewport(zoomAt(vp, p.x, p.y, wheelZoom(e)));
   }, { passive: false });
 
   // ---- commands ----------------------------------------------------------------------

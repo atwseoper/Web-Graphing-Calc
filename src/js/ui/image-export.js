@@ -1,6 +1,6 @@
 // "Save image": the graph as a PNG with a legend of what is drawn on it.
-import { isPlottable } from './graph-view.js';
-import { displayEquation } from './fit-panel.js';
+import { isPlottable } from '../expr/panel.js';
+import { displayEquation } from '../fit/card.js';
 import { PRESETS } from '../fit/models.js';
 import { parse } from '../expr/parser.js';
 import { prettyLayout, plainText } from '../expr/pretty.js';

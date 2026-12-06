@@ -8,12 +8,8 @@ import { dragPlan, nearestOnPath, solvePair, pairCondition, MAX_CONDITION } from
 import { sliderRange, snapToStep, valueText } from '../expr/slider.js';
 import { axisX, axisY } from '../plot/viewport.js';
 import { newWorkAccount, withWork } from '../expr/work.js';
+import { fieldValue } from '../expr/panel.js';
 
-function fieldValue(analysis, text) {
-  if (!text || !text.trim()) return null;
-  const r = analysis.evaluate(text);
-  return !r.error && Number.isFinite(r.value) ? r.value : null;
-}
 
 export function createPointDrag({ store, getAnalysis, history }) {
   const startListeners = new Set();

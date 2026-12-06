@@ -5,8 +5,10 @@ import { h, setText, setHidden } from './dom.js';
 import { ICONS } from './icons.js';
 import { copyText, flashLabel } from './export.js';
 import { formatNumber } from '../expr/format.js';
-import { formatCell } from '../data/number.js';
-import { PRESETS, paramLabel, modelSource, equationText, centredEquationText } from '../fit/models.js';
+import { PRESETS, paramLabel, modelSource } from '../fit/models.js';
+import {
+  paramTable, statItems, detailsContent, displayEquation, prettyEquation, resultsText,
+} from '../fit/card.js';
 import { newFit, nextColor, usedColors } from '../state/defaults.js';
 import { createCharCount, renderCharCount } from './char-count.js';
 import { MAX_FIELD, MAX_CUSTOM_MODEL } from '../state/limits.js';
@@ -22,21 +24,6 @@ const INPUT_ATTRS = {
 // A custom model holds at most MAX_CUSTOM_MODEL characters (a count from 450), a starting
 // value MAX_FIELD (D68, Phase 12a).
 const ERROR_DELAY = 900;
-const MINUS = '−';
-
-// Significant figures a value deserves given its standard error (two figures of the
-// error): 1.00212 ± 0.00043. Without an error estimate, 6 figures.
-export function estimateDigits(v, se) {
-  if (!(se > 0) || !Number.isFinite(se) || !Number.isFinite(v)) return 6;
-  const mag = v === 0 ? Math.floor(Math.log10(se)) : Math.floor(Math.log10(Math.abs(v)));
-  return Math.min(15, Math.max(2, mag - Math.floor(Math.log10(se)) + 2));
-}
-export function formatEstimate(v, se) {
-  if (!Number.isFinite(v)) return formatNumber(v);
-  return formatNumber(v, estimateDigits(v, se));
-}
-const fmtSe = (se) => (Number.isFinite(se) ? formatNumber(se, 2) : '–');
-const fmtStat = (v, sig = 5) => (Number.isFinite(v) ? formatNumber(v, sig) : '–');
 
 export function createFitPanel({ store, getAnalysis, fitCache, onSendToGraph }) {
   const cards = new Map(); // fit id -> card elements
@@ -211,53 +198,31 @@ export function createFitPanel({ store, getAnalysis, fitCache, onSendToGraph }) 
   }
 
   function renderParams(c, r) {
-    const hints = r.model.hints || {};
-    const noErr = r.dof === 0;
+    const t = paramTable(r);
     c.params.replaceChildren(
-      h('thead', {}, h('tr', {},
-        h('th', {}, ''), h('th', {}, 'Value'), h('th', {}, noErr ? '' : '± SE'), h('th', { class: 'ci' }, noErr ? '' : '95% interval'))),
-      h('tbody', {}, ...r.model.params.map((p, k) => h('tr', {},
-        h('td', { class: 'pname' }, h('i', {}, paramLabel(p)), hints[p] ? h('span', { class: 'phint' }, hints[p]) : null),
-        h('td', { class: 'pval' }, formatEstimate(r.values[k], r.se[k])),
-        h('td', { class: 'pse' }, noErr ? '' : fmtSe(r.se[k])),
-        h('td', { class: 'ci' }, noErr ? '' : `${formatEstimate(r.ci[k][0], r.se[k])} … ${formatEstimate(r.ci[k][1], r.se[k])}`)))),
+      h('thead', {}, h('tr', {}, h('th', {}, t.head[0]), h('th', {}, t.head[1]), h('th', {}, t.head[2]), h('th', { class: 'ci' }, t.head[3]))),
+      h('tbody', {}, ...t.rows.map((row) => h('tr', {},
+        h('td', { class: 'pname' }, h('i', {}, row.name), row.hint ? h('span', { class: 'phint' }, row.hint) : null),
+        h('td', { class: 'pval' }, row.value),
+        h('td', { class: 'pse' }, row.se),
+        h('td', { class: 'ci' }, row.interval)))),
     );
   }
 
   function renderStats(c, r) {
-    const items = [['n', String(r.n)]];
-    if (r.weighted) {
-      items.push(['χ²', fmtStat(r.chi2)], ['χ²/dof', fmtStat(r.chi2red, 4)], ['P(χ²)', fmtStat(r.pValue, 3)]);
-    }
-    items.push(['R²', fmtStat(r.r2, 6)]);
-    if (r.dof > 0 && r.p > 1) items.push(['adj. R²', fmtStat(r.adjR2, 6)]);
-    items.push(['RMSE', fmtStat(r.rmse, 4)]);
-    if (r.dof > 0 && !r.weighted) items.push(['s', fmtStat(r.s, 4)]);
-    c.stats.replaceChildren(...items.map(([k, v]) => h('span', { class: 'stat' }, h('span', { class: 'k' }, k), ' ', h('span', { class: 'v' }, v))));
+    c.stats.replaceChildren(...statItems(r).map(([k, v]) => h('span', { class: 'stat' }, h('span', { class: 'k' }, k), ' ', h('span', { class: 'v' }, v))));
   }
 
   function renderDetails(c, r) {
-    const p = r.model.params;
-    const lines = [
-      `Model: ${r.model.formula}`,
-      `Method: ${r.method}${r.iterations ? `, ${r.iterations} iterations` : ''}`,
-      `${r.n} points, ${r.p} parameters, ${r.dof} degrees of freedom`,
-    ];
-    if (r.dof > 0) {
-      lines.push(r.weighted
-        ? `Weighted by 1/σy². Errors use the σy values as given; 95% intervals are ±${formatNumber(r.q, 4)} SE.`
-        : `95% intervals are ±${formatNumber(r.q, 4)} SE (Student t, ${r.dof} degrees of freedom).`);
-    }
+    const { lines, corr } = detailsContent(r);
     const kids = lines.map((l) => h('p', { class: 'an-note' }, l));
-    if (p.length > 1 && r.dof > 0) {
+    if (corr) {
       kids.push(h('p', { class: 'an-note' }, 'Correlation between parameters:'),
         h('table', { class: 'fit-corr' },
-          h('thead', {}, h('tr', {}, h('th', {}, ''), ...p.map((n) => h('th', {}, h('i', {}, paramLabel(n)))))),
-          h('tbody', {}, ...p.map((n, i) => h('tr', {}, h('th', {}, h('i', {}, paramLabel(n))),
-            ...p.map((_, j) => h('td', { class: Math.abs(r.corr[i][j]) > 0.95 && i !== j ? 'is-high' : '' }, j > i ? '' : formatNumber(r.corr[i][j], 3))))))));
-      if (p.some((_, i) => p.some((__, j) => i !== j && Math.abs(r.corr[i][j]) > 0.95))) {
-        kids.push(h('p', { class: 'an-note' }, 'Correlations near ±1 mean those parameters trade off against each other, so their individual errors are large.'));
-      }
+          h('thead', {}, h('tr', {}, h('th', {}, ''), ...corr.names.map((n) => h('th', {}, h('i', {}, n))))),
+          h('tbody', {}, ...corr.names.map((n, i) => h('tr', {}, h('th', {}, h('i', {}, n)),
+            ...corr.cells[i].map((cell) => h('td', { class: cell.high ? 'is-high' : '' }, cell.text)))))));
+      if (corr.note) kids.push(h('p', { class: 'an-note' }, corr.note));
     }
     c.details.replaceChildren(...kids);
     if (c.startBox.dataset.key && !c.startBox.hidden) c.details.append(c.startBox);
@@ -323,27 +288,6 @@ export function createFitPanel({ store, getAnalysis, fitCache, onSendToGraph }) 
   }
 
   return { el, render };
-}
-
-// The fitted equation with each value rounded to the precision its error justifies.
-// ("Add to graph" uses the full-precision equation.)
-export function displayEquation(r) {
-  try {
-    if (r.centred) {
-      const { c, values, se } = r.centred;
-      return centredEquationText(c, values.map((v, k) => Number(v.toPrecision(estimateDigits(v, se[k])))));
-    }
-    const rounded = r.values.map((v, k) => Number(v.toPrecision(estimateDigits(v, r.se[k]))));
-    return equationText(r.model, rounded);
-  } catch {
-    return r.equation;
-  }
-}
-
-// Equation text for display: proper minus signs and multiplication dots.
-function prettyEquation(text) {
-  if (!text) return '';
-  return text.replace(/(\d)e([-+]?\d)/g, '$1E$2').replace(/-/g, MINUS).replace(/\*/g, '·').replace(/E(−?\d)/g, '×10^$1');
 }
 
 // Residuals (y − fit) against x, with σy error bars for weighted fits. With a log x
@@ -419,27 +363,3 @@ function drawResiduals(c, r, set, fit, logX = false) {
   ctx.fill();
 }
 
-// Tab-separated results for pasting into a spreadsheet, using the data set's decimal
-// separator.
-export function resultsText(r, set) {
-  const d = set.decimal || 'point';
-  const n = (v) => (Number.isFinite(v) ? formatCell(v, d) : '');
-  const lines = [
-    ['Data set', set.name],
-    ['Model', r.model.formula],
-    ['Fitted equation', r.equation || ''],
-    ['Method', r.method],
-    [],
-    ['Parameter', 'Value', 'Standard error', '95% lower', '95% upper'],
-    ...r.model.params.map((p, k) => [paramLabel(p), n(r.values[k]), n(r.se[k]), n(r.ci[k][0]), n(r.ci[k][1])]),
-    [],
-    ['Points', String(r.n)],
-    ['Degrees of freedom', String(r.dof)],
-    ['R²', n(r.r2)],
-    ['Adjusted R²', n(r.adjR2)],
-    ['RMSE', n(r.rmse)],
-  ];
-  if (r.weighted) lines.push(['χ²', n(r.chi2)], ['χ²/dof', n(r.chi2red)], ['P(χ²)', n(r.pValue)]);
-  else lines.push(['Residual standard deviation', n(r.s)]);
-  return `${lines.map((l) => l.join('\t')).join('\n')}\n`;
-}
