@@ -4,7 +4,7 @@ A modern 2D graphing calculator that ships as **one self-contained HTML file**. 
 
 **Live:** https://atwseoper.github.io/Web-Graphing-Calc/
 
-Status: version 1.0, with the version 2 roadmap under way. Phases 0–4 (graphing, analysis and solving, data and curve fitting, polish and extras) are complete, Phase 5 makes the installed app work offline and has shared links ask before they open, Phase 6 adds draggable points, Riemann sums, Taylor polynomials and secant → tangent, Phase 7 adds log axes and statistics, Phase 8 reads data points off a photo of a graph, and Phase 9 adds lists, curve families and sequences. See [docs/DESIGN.md](docs/DESIGN.md) for the full design, feature list and roadmap.
+Status: version 2.0. Phases 0–4 (graphing, analysis and solving, data and curve fitting, polish and extras) are complete, Phase 5 makes the installed app work offline and has shared links ask before they open, Phase 6 adds draggable points, Riemann sums, Taylor polynomials and secant → tangent, Phase 7 adds log axes and statistics, Phase 8 reads data points off a photo of a graph, Phase 9 adds lists, curve families and sequences, and Phase 10 adds notes, folders and a gallery of examples. Phases 11–14 come from a code review: Phase 11 fixed answers that could be wrong without a warning, and Phase 12 keeps the page responsive with huge or hostile input and says when work can't be saved. Phases 13 (broader tests) and 14 (structure) are next. See [docs/DESIGN.md](docs/DESIGN.md) for the full design, feature list and roadmap.
 
 ## Features
 
@@ -22,6 +22,7 @@ Status: version 1.0, with the version 2 roadmap under way. Phases 0–4 (graphin
 - Curve fitting: line, polynomial, exponential, power, logarithmic, logistic, sinusoidal, Gaussian and custom models; exact QR for models linear in their parameters, Levenberg–Marquardt for the rest; standard errors, 95% intervals, R², χ² for weighted fits, confidence and prediction bands, residual plots; export of data and results. Validated against the NIST StRD certified values.
 - Notes and folders to organise and explain your rows, with drag-to-reorder; a gallery of ten built-in examples in Help
 - Undo and redo; share a whole project (graphs, data and fits) as a link, with nothing uploaded (opening one asks first); save and open project files; save the graph as a PNG with a key; install it on your phone's home screen or as a Windows app, where it starts with no connection and offers new versions with a “New version · Reload” message
+- Safe with huge or hostile input: a row holds up to 2,000 characters, a project 500 rows, and Σ/Π work is budgeted, so nothing can freeze the page; a project or link over the limits opens with what was cut listed. Work is saved in the browser as you go, with a warning (and “Save project file”) when storage is nearly full or a save fails
 
 ## Development
 
