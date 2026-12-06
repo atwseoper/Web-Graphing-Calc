@@ -73,17 +73,23 @@ export function toText(node) {
   }
 }
 
-function printBin(node) {
+// explicit: write a leading number's product out (4·b, not 4b). The right-hand side of
+// a product is read on from the left, so a·4b would be read back as (a·4)·b and print
+// as a·4·b the second time; writing a·4·b at once makes printing a fixed point (13a).
+function printBin(node, explicit = false) {
   const { op, left, right } = node;
   const lp = precOf(left);
   const rp = precOf(right);
-  const L = toText(left);
+  const chain = (n) => n.type === 'bin' && (n.op === '*' || n.op === '/');
+  const L = explicit && chain(left) ? printBin(left, true) : toText(left);
   const R = toText(right);
 
   if (op === '+' || op === '-') {
     const r = rp <= PREC.add && op === '-' ? wrap(R) : R;
-    // a + (-b) prints as a + -b otherwise; brackets keep it readable
-    const rr = op === '+' && (right.type === 'neg' || (right.type === 'num' && right.value < 0)) ? wrap(R) : r;
+    // a + (-b) prints as a + -b otherwise; brackets keep it readable. The same goes for
+    // anything printed with a leading minus, a + (-b - c): without brackets it would be
+    // read back as (a + -b) - c and print differently the second time (13a).
+    const rr = op === '+' && R.startsWith('-') ? wrap(R) : r;
     return `${L} ${op} ${rr}`;
   }
 
@@ -92,9 +98,15 @@ function printBin(node) {
     // Same precedence, left to right: the right side needs brackets if it is itself * or /
     // (for '/'), or anything looser than a product.
     const needR = rp < PREC.mul || (op === '/' && rp === PREC.mul) || right.type === 'neg' || (right.type === 'num' && right.value < 0);
-    const r = needR ? wrap(R) : R;
+    const plainR = !needR && op === '*' && chain(right) ? printBin(right, true) : R;
+    // Anything printed with a leading minus is bracketed too: a·-b·c would be read
+    // back differently from a·(-b·c) (13a).
+    const r = needR || plainR.startsWith('-') ? wrap(R) : plainR;
     if (op === '/') return `${l}/${r}`;
-    const leftIsNumber = left.type === 'num' && left.value >= 0;
+    // A number, negative ones included: −0.5b is read back as (−0.5)·b, so a printed
+    // −0.5b must be that, and print as it was typed (13a).
+    const signedNumber = (n) => n.type === 'num' || (n.type === 'neg' && signedNumber(n.arg));
+    const leftIsNumber = signedNumber(left) && !explicit;
     const rightStartsWord = /^[\p{L}(√]/u.test(r) && !/^[eE][+-]?\d/.test(r);
     if (leftIsNumber && rightStartsWord && !/[eE]$/.test(l)) return `${l}${r}`;
     if (l.endsWith(')') && r.startsWith('(')) return `${l}${r}`;

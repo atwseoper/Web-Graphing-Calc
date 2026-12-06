@@ -90,7 +90,9 @@ test("derive: f'(x), f''(x) and user functions inside rows", () => {
 
 test('print: output parses back to the same structure', () => {
   const cases = ['1/(2x)', '(a + b)^2', '-x^2', '(-x)^2', 'a - (b - c)', '2^3^2', '(2^3)^2', 'x^(-1)',
-    'sin(x)^2', '{x < 0: -x, x}', 'sum(k^2, k, 1, n)', "f'(x)", '2x·sin(x)', 'e^(2x)', '(x + 1)(x - 1)', 'x!^2', '-(x + 1)'];
+    'sin(x)^2', '{x < 0: -x, x}', 'sum(k^2, k, 1, n)', "f'(x)", '2x·sin(x)', 'e^(2x)', '(x + 1)(x - 1)', 'x!^2', '-(x + 1)',
+    // printed differently the second time before 13a
+    'a·(4b)', 'a·(4b/c)', 'a + (-b - c)', '-0.5b + a', '--4π', 'c·(-x/a)', 'k·(-5e·atan(k))'];
   for (const s of cases) {
     const once = toText(parseExpression(s));
     const twice = toText(parseExpression(once));
@@ -98,6 +100,9 @@ test('print: output parses back to the same structure', () => {
   }
   assert.equal(toText(parseExpression('e x p')), 'e·x·p'); // never runs letters into "exp"
   assert.equal(toText(parseExpression('1/(2x)')), '1/(2x)');
+  assert.equal(toText(parseExpression('a·(4b)')), 'a·4·b');
+  assert.equal(toText(parseExpression('a + (-b - c)')), 'a + (-b - c)');
+  assert.equal(toText(parseExpression('-0.5b')), '-0.5b');
   // values agree after printing
   const r = analyse([{ text: `y = ${toText(derive(parseExpression('x^x sin(x)/ln(x)'), 'x'))}` }]).rows[0];
   assert.ok(close(r.f(2.2), numericSlope('x^x sin(x)/ln(x)', 2.2), 1e-6));
