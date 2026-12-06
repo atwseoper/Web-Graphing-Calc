@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { tQuantile, tCdf, normalQuantile, chi2Sf, betaInc, gammaP } from '../src/js/numerics/stats.js';
 import { lnGamma } from '../src/js/numerics/special.js';
 import { leastSquares } from '../src/js/numerics/qr.js';
-import { NORRIS, LONGLEY, WAMPLER } from './nist/linear.mjs';
+import { NORRIS, LONGLEY, WAMPLER, PONTIUS, FILIP } from './nist/linear.mjs';
 
 // Relative agreement, or absolute for values that are (certified as) zero.
 const near = (a, b, rel, abs = 0) => Math.abs(a - b) <= Math.max(rel * Math.abs(b), abs);
@@ -25,8 +25,35 @@ test('stats: distributions', () => {
   assert.ok(near(chi2Sf(18.307038053275146, 10), 0.05, 1e-12));
 });
 
+// NIST's measure of accuracy: the log relative error, the number of correct significant
+// digits (absolute for values certified as 0, such as Wampler 1's standard errors).
+const lre = (v, c) => Math.min(15, v === c ? 15 : c === 0 ? -Math.log10(Math.abs(v)) : -Math.log10(Math.abs(v - c) / Math.abs(c)));
+
+// Phase 13b (D79): each NIST problem must keep about one digit less than it achieves
+// today (rounded down to half a digit), so a regression shows; the old thresholds asked
+// for 4 digits where 6–14 are achieved. [parameters, standard errors, residual SD].
+const LINEAR_FLOORS = {
+  Norris: [11, 12.5, 13], Longley: [10, 11, 11], Wampler1: [8, 8.5, 8.5], Wampler2: [12, 13, 13],
+  Wampler3: [8, 12.5, 13], Wampler4: [6.5, 13, 13.5], Wampler5: [4.5, 13, 13.5], Pontius: [10.5, 13, 13], Filip: [6, 6, 8],
+};
+
+// Digits of a fit against NIST's certified values: the worst parameter, the worst
+// standard error, and the residual SD.
+function digits(values, ses, rss, n, cert) {
+  const sd = Math.sqrt(rss / (n - values.length));
+  return [
+    Math.min(...values.map((v, j) => lre(v, cert.params[j]))),
+    Math.min(...ses.map((v, j) => lre(v, cert.se[j]))),
+    lre(sd, cert.sd),
+  ];
+}
+function atLeast(name, got, floors) {
+  const labels = ['parameters', 'standard errors', 'residual SD'];
+  got.forEach((d, i) => assert.ok(d >= floors[i], `${name}: ${labels[i]} to ${d.toFixed(1)} digits, floor ${floors[i]}`));
+}
+
 // Fit y = Σ b_j x_j by QR and compare with NIST certified values.
-function check(name, columns, y, cert, tol) {
+function check(name, columns, y, cert, r2Tol = 1e-12) {
   const r = leastSquares(columns, y);
   const n = y.length;
   const p = columns.length;
@@ -34,24 +61,22 @@ function check(name, columns, y, cert, tol) {
   const s2 = r.rss / (n - p);
   const mean = y.reduce((a, v) => a + v, 0) / n;
   const sst = y.reduce((a, v) => a + (v - mean) ** 2, 0);
-  r.x.forEach((v, j) => assert.ok(near(v, cert.params[j], tol.params, tol.abs), `${name}: b${j} = ${v}, certified ${cert.params[j]}`));
-  r.x.forEach((_, j) => {
-    const se = Math.sqrt(s2 * r.cov[j][j]);
-    assert.ok(near(se, cert.se[j], tol.se, tol.abs), `${name}: se b${j} = ${se}, certified ${cert.se[j]}`);
-  });
-  assert.ok(near(Math.sqrt(s2), cert.sd, tol.se, tol.abs), `${name}: residual sd ${Math.sqrt(s2)}`);
-  assert.ok(near(1 - r.rss / sst, cert.r2, 1e-12), `${name}: R² ${1 - r.rss / sst}`);
+  atLeast(name, digits(r.x, r.x.map((_, j) => Math.sqrt(s2 * r.cov[j][j])), r.rss, n, cert), LINEAR_FLOORS[name]);
+  assert.ok(near(1 - r.rss / sst, cert.r2, r2Tol), `${name}: R² ${1 - r.rss / sst}`);
 }
 
-test('QR least squares: NIST Norris, Longley, Wampler 1–4', () => {
+const powers = (xs, deg) => Array.from({ length: deg + 1 }, (_, d) => xs.map((x) => x ** d));
+
+test('QR least squares: NIST Norris, Longley, Wampler 1–5, Pontius and Filip', () => {
   const ones = (n) => new Array(n).fill(1);
-  check('Norris', [ones(36), NORRIS.data.map((r) => r[1])], NORRIS.data.map((r) => r[0]), NORRIS, { params: 1e-11, se: 1e-11 });
+  check('Norris', [ones(36), NORRIS.data.map((r) => r[1])], NORRIS.data.map((r) => r[0]), NORRIS);
   const L = LONGLEY.data;
-  check('Longley', [ones(16), ...[1, 2, 3, 4, 5, 6].map((j) => L.map((r) => r[j]))], L.map((r) => r[0]), LONGLEY, { params: 1e-9, se: 1e-9 });
-  WAMPLER.forEach((w, k) => {
-    const cols = [0, 1, 2, 3, 4, 5].map((d) => w.x.map((x) => x ** d));
-    check(`Wampler${k + 1}`, cols, w.y, w, { params: 1e-8, se: 1e-8, abs: 1e-6 });
-  });
+  check('Longley', [ones(16), ...[1, 2, 3, 4, 5, 6].map((j) => L.map((r) => r[j]))], L.map((r) => r[0]), LONGLEY);
+  WAMPLER.forEach((w, k) => check(`Wampler${k + 1}`, powers(w.x, 5), w.y, w));
+  check('Pontius', powers(PONTIUS.data.map((r) => r[1]), 2), PONTIUS.data.map((r) => r[0]), PONTIUS);
+  // Filip: a degree-10 polynomial whose columns are nearly dependent, NIST's hardest
+  // linear problem; many packages fail it outright.
+  check('Filip', powers(FILIP.data.map((r) => r[1]), 10), FILIP.data.map((r) => r[0]), FILIP, 1e-10);
 });
 
 test('QR least squares: rank deficiency is reported', () => {
@@ -246,11 +271,31 @@ test('runFit: custom linear model, weighting, undefined points, errors', () => {
 import { NONLINEAR } from './nist/nonlinear.mjs';
 import { guessStart } from '../src/js/fit/nonlinear.js';
 
-// Log relative error: the number of correct significant digits (NIST's measure).
-const lre = (v, c) => (v === c ? 15 : c === 0 ? -Math.log10(Math.abs(v)) : -Math.log10(Math.abs(v - c) / Math.abs(c)));
+// Floors for each problem from each start, about one digit below what is achieved today
+// (Phase 13b, D79): [parameters, standard errors, RSS]. Lanczos1's certified RSS is
+// 1.4·10⁻²⁵, at the rounding level of its data, so its RSS and standard errors can only be
+// matched to about 3 digits in double precision; its parameters are right to 10.
+const NONLINEAR_FLOORS = {
+  Misra1a: [[10, 9.5, 9.5], [10, 9.5, 9.5]], Misra1b: [[6.5, 6.5, 10], [8, 7.5, 10]],
+  Chwirut2: [[8.5, 9, 10], [7.5, 8, 10]], DanWood: [[10, 10, 10.5], [9.5, 10, 10.5]],
+  Lanczos3: [[6, 6, 9.5], [9.5, 10, 9.5]], Gauss1: [[9.5, 9.5, 10.5], [9.5, 9.5, 10.5]],
+  Gauss3: [[9, 8.5, 10], [9, 9, 10]], Kirby2: [[8, 8.5, 10.5], [9.5, 9.5, 10.5]],
+  Hahn1: [[7, 8, 9.5], [7.5, 8, 9.5]], Thurber: [[6.5, 6, 10], [8, 7.5, 10]],
+  ENSO: [[5.5, 6.5, 10], [5, 6.5, 10]], Roszman1: [[7, 7.5, 11], [8.5, 9, 11]],
+  MGH09: [[6.5, 6.5, 10.5], [7, 7, 10.5]], MGH10: [[7.5, 7.5, 10], [9.5, 10, 10]],
+  Rat42: [[9.5, 9, 10.5], [9.5, 9, 10.5]], Rat43: [[7, 7, 10], [8, 7.5, 10]],
+  Eckerle4: [[9.5, 9, 9.5], [9.5, 9, 9.5]], BoxBOD: [[8, 8, 9], [8, 8, 9]],
+  Bennett5: [[8, 7.5, 10], [7, 7, 10]],
+  // Added in 13b
+  Misra1c: [[9.5, 9.5, 10], [9.5, 9.5, 10]], Misra1d: [[11, 10, 10], [11.5, 10, 10]],
+  Chwirut1: [[7, 7.5, 10], [7.5, 7.5, 10]], Lanczos1: [[9.5, 2, 1.5], [9.5, 2, 1.5]],
+  Lanczos2: [[9, 8.5, 8.5], [9, 9, 9]], Gauss2: [[9, 9, 9.5], [8.5, 8.5, 9.5]],
+  MGH17: [[8, 7.5, 10.5], [7.5, 7, 10.5]],
+};
 
 test('Levenberg–Marquardt: NIST StRD non-linear problems from both starting points', () => {
   const report = [];
+  assert.deepEqual(Object.keys(NONLINEAR_FLOORS).sort(), NONLINEAR.map((p) => p.name).sort(), 'a floor for every problem');
   for (const prob of NONLINEAR) {
     for (const k of [0, 1]) {
       const params = prob.params.map((_, j) => `b_${j + 1}`);
@@ -272,16 +317,34 @@ test('Levenberg–Marquardt: NIST StRD non-linear problems from both starting po
       }
       const val = (j) => r.values[order[j]];
       const se = (j) => r.se[order[j]];
-      const pLre = Math.min(...prob.params.map((c, j) => lre(val(j), c)));
-      const sLre = Math.min(...prob.se.map((c, j) => lre(se(j), c)));
-      const rLre = lre(r.rss, prob.rss);
-      report.push(`${prob.name} s${k + 1}: params ${pLre.toFixed(1)}, se ${sLre.toFixed(1)}, rss ${rLre.toFixed(1)}`);
-      assert.ok(rLre >= 6, `${prob.name} start ${k + 1}: RSS ${r.rss} vs ${prob.rss}`);
-      assert.ok(pLre >= 4, `${prob.name} start ${k + 1}: parameters only ${pLre.toFixed(1)} digits`);
-      assert.ok(sLre >= 3, `${prob.name} start ${k + 1}: standard errors only ${sLre.toFixed(1)} digits`);
+      const got = [
+        Math.min(...prob.params.map((c, j) => lre(val(j), c))),
+        Math.min(...prob.se.map((c, j) => lre(se(j), c))),
+        lre(r.rss, prob.rss),
+      ];
+      report.push(`${prob.name} s${k + 1}: params ${got[0].toFixed(1)}, se ${got[1].toFixed(1)}, rss ${got[2].toFixed(1)}`);
+      const floors = NONLINEAR_FLOORS[prob.name][k];
+      const labels = ['parameters', 'standard errors', 'RSS'];
+      got.forEach((d, i) => assert.ok(d >= floors[i], `${prob.name} start ${k + 1}: ${labels[i]} to ${d.toFixed(1)} digits, floor ${floors[i]}`));
     }
   }
   if (process.env.NIST_REPORT) console.log(report.join('\n'));
+});
+
+test('NIST linear problems through the app\'s own fitting (custom polynomial models)', () => {
+  // runFit detects these models as linear and fits them by QR with column scaling; Filip
+  // needs 11 parameters (13b raised the limit for custom models from 10 to 12).
+  const fit = (name, xs, ys, cert, deg) => {
+    const text = Array.from({ length: deg + 1 }, (_, d) => (d === 0 ? 'b_1' : `b_${d + 1} x${d > 1 ? `^${d}` : ''}`)).join(' + ');
+    const r = runFit(A0, setOf(xs, ys), newFit(1, '#000', 'custom', { custom: text }));
+    assert.ok(!r.error, `${name}: ${r.error && r.error.message}`);
+    const order = cert.params.map((_, j) => r.model.params.indexOf(`b_${j + 1}`));
+    atLeast(`${name} (runFit)`, digits(order.map((i) => r.values[i]), order.map((i) => r.se[i]), r.rss, ys.length, cert), LINEAR_FLOORS[name]);
+  };
+  fit('Norris', NORRIS.data.map((r) => r[1]), NORRIS.data.map((r) => r[0]), NORRIS, 1);
+  WAMPLER.forEach((w, k) => fit(`Wampler${k + 1}`, w.x, w.y, w, 5));
+  fit('Pontius', PONTIUS.data.map((r) => r[1]), PONTIUS.data.map((r) => r[0]), PONTIUS, 2);
+  fit('Filip', FILIP.data.map((r) => r[1]), FILIP.data.map((r) => r[0]), FILIP, 10);
 });
 
 import { PRESET_CASES } from './nist/presets.mjs';
