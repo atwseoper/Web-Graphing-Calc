@@ -90,11 +90,14 @@ export function createShareMenu({
   });
 
   // ---- project file ------------------------------------------------------------------------
-  const saveBtn = item('download', 'Save project file', 'A .json file to open again later', () => {
+  // Also offered when saving in the browser fails (Phase 12b).
+  function saveProjectFile() {
     const name = `graph-project-${stamp()}.json`;
     downloadText(name, projectJson(store.get(), { pretty: true }), 'application/json');
     say(`Saved ${name}.`);
-  });
+    return name;
+  }
+  const saveBtn = item('download', 'Save project file', 'A .json file to open again later', saveProjectFile);
 
   const fileInput = h('input', { type: 'file', accept: '.json,application/json', hidden: true });
   fileInput.addEventListener('change', () => {
@@ -155,5 +158,5 @@ export function createShareMenu({
     }
   });
 
-  return { close, openFile };
+  return { close, openFile, saveProjectFile };
 }

@@ -23,18 +23,35 @@ const bool = (v, fallback = false) => (typeof v === 'boolean' ? v : fallback);
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const oneOf = (v, options, fallback) => (options.includes(v) ? v : fallback);
 
+// The same text as JSON.stringify of the whole state, built part by part so that the data
+// sets (by far the largest part: 100,000 points are about 3 MB) are only serialised again
+// when they change. Auto-save runs 400 ms after every keystroke (Phase 12b, D77); state is
+// immutable, so an unchanged data object is the same object.
+const dataJson = new WeakMap(); // data object -> its JSON
+function serializedData(data) {
+  if (!data || typeof data !== 'object') return JSON.stringify(serializeData(data));
+  let json = dataJson.get(data);
+  if (json === undefined) {
+    json = JSON.stringify(serializeData(data));
+    dataJson.set(data, json);
+  }
+  return json;
+}
+
 export function serialize(state) {
-  return JSON.stringify({
-    version: STATE_VERSION,
-    nextId: state.nextId,
-    rows: state.rows.map(serializeRow),
-    view: state.view,
-    settings: state.settings,
-    calc: { history: state.calc.history.slice(-MAX_HISTORY).map(historyEntry) },
-    solve: state.solve,
-    data: serializeData(state.data),
-    ui: state.ui,
-  });
+  const parts = [
+    ['version', JSON.stringify(STATE_VERSION)],
+    ['nextId', JSON.stringify(state.nextId)],
+    ['rows', JSON.stringify(state.rows.map(serializeRow))],
+    ['view', JSON.stringify(state.view)],
+    ['settings', JSON.stringify(state.settings)],
+    ['calc', JSON.stringify({ history: state.calc.history.slice(-MAX_HISTORY).map(historyEntry) })],
+    ['solve', JSON.stringify(state.solve)],
+    ['data', serializedData(state.data)],
+    ['ui', JSON.stringify(state.ui)],
+  ];
+  // As JSON.stringify does, leave out what is undefined.
+  return `{${parts.filter(([, v]) => v !== undefined).map(([k, v]) => `"${k}":${v}`).join(',')}}`;
 }
 
 // Notes and folders (Phase 10a) keep only their own fields, so they add little to a link.
@@ -354,10 +371,30 @@ export function loadWithCuts(storage) {
 }
 
 export function save(storage, state) {
+  return saveChecked(storage, state).ok;
+}
+
+// Save, and say how it went (Phase 12b, D77): { ok, chars, reason } with chars the length of
+// the saved text (what localStorage counts) and reason, when it failed, 'full' (the
+// browser's storage for the site is full: other pages on the same site share it) or
+// 'unavailable' (storage refused altogether, such as turned off).
+export function saveChecked(storage, state) {
+  let json;
   try {
-    storage.setItem(STORAGE_KEY, serialize(state));
-    return true;
+    json = serialize(state);
   } catch {
-    return false; // storage full or unavailable (e.g. private mode) – keep working
+    return { ok: false, chars: 0, reason: 'unavailable' };
   }
+  if (!storage) return { ok: false, chars: json.length, reason: 'unavailable' };
+  try {
+    storage.setItem(STORAGE_KEY, json);
+    return { ok: true, chars: json.length, reason: null };
+  } catch (e) {
+    // Keep working either way; the caller tells the user.
+    return { ok: false, chars: json.length, reason: isQuotaError(e) ? 'full' : 'unavailable' };
+  }
+}
+
+function isQuotaError(e) {
+  return !!e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014);
 }
