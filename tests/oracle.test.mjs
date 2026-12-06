@@ -216,6 +216,7 @@ const kappa = (c, re, im) => {
   return sizeAt(c, re, im) / Math.hypot(pr, pi);
 };
 const nearest = (roots, re, im) => Math.min(...roots.map((w) => Math.hypot(w.re - re, w.im - im)));
+const closest = (roots, re, im) => roots.reduce((b, w) => (Math.hypot(w.re - re, w.im - im) < Math.hypot(b.re - re, b.im - im) ? w : b));
 
 test('polynomial roots from random known roots: spread, close to the unit circle, degrees 3–100', () => {
   const r = rng(SEED + 3);
@@ -240,7 +241,10 @@ test('polynomial roots from random known roots: spread, close to the unit circle
     assert.equal(res.roots.length, c.length - 1, `roots grouped: ${where}`);
     for (const [re, im] of [...reals.map((v) => [v, 0]), ...pairs.flatMap(([a, b]) => [[a, b], [a, -b]])]) {
       const err = nearest(res.roots, re, im);
-      assert.ok(err <= 16 * c.length * EPS * kappa(c, re, im), `${re} + ${im}i found only to ${err}: ${where}`);
+      // Rounding the coefficients once moves a root by up to ε/2·κ, to first order: with
+      // p evaluated in double-double, that is all the error left (15a; it was 16·n·ε·κ).
+      assert.ok(err <= EPS * kappa(c, re, im), `${re} + ${im}i found only to ${err}: ${where}`);
+      assert.ok(err <= closest(res.roots, re, im).uncertainty + 4 * EPS, `${re} + ${im}i: error ${err} beyond the uncertainty shown: ${where}`);
     }
   }
 });
@@ -262,19 +266,25 @@ test('polynomial roots from random known roots: separated real roots, degrees 2�
     assert.equal(res.roots.length, reals.length, `roots grouped: ${where}`);
     for (const v of reals) {
       const err = nearest(res.roots, v, 0);
-      assert.ok(err <= 16 * c.length * EPS * kappa(c, v, 0), `${v} found only to ${err}: ${where}`);
+      assert.ok(err <= EPS * kappa(c, v, 0), `${v} found only to ${err}: ${where}`);
+      assert.ok(err <= closest(res.roots, v, 0).uncertainty + 4 * EPS * Math.abs(v), `${v}: error ${err} beyond the uncertainty shown: ${where}`);
     }
     assert.ok(res.roots.every((z) => z.im === 0), `complex roots: ${where}`);
   }
 });
 
-// Roots of multiplicity m are expected exactly (the group's centre is refined, 11a).
+// Roots of multiplicity m are expected with that multiplicity, real, and to 1e−9 (the
+// group's centre is refined, 11a) or, where rounding the coefficients once has moved the
+// root further than that, within the uncertainty reported for it, which must still be
+// small (15a: in (x + 2.875)⁶(x + 1.875)⁶(x + 1)⁶ rounding alone moves the middle root by
+// 2.4·10⁻⁷).
 function checkMultiplicities(groups, bits, label, seed) {
   const reals = groups.flatMap(([v, m]) => Array(m).fill(v));
   const res = polyRoots(exactPolynomial(reals, [], bits));
-  const got = res.roots.map((z) => [z.re, z.im, z.multiplicity]);
+  const got = res.roots.map((z) => [z.re, z.im, z.multiplicity, z.uncertainty]);
   const ok = got.length === groups.length
-    && groups.every(([v, m]) => got.some(([re, im, mm]) => mm === m && im === 0 && Math.abs(re - v) <= 1e-9 * Math.max(1, Math.abs(v))));
+    && groups.every(([v, m]) => got.some(([re, im, mm, u]) => mm === m && im === 0
+      && Math.abs(re - v) <= Math.max(1e-9 * Math.max(1, Math.abs(v)), u) && u <= 1e-3 * Math.max(1, Math.abs(v))));
   return { ok, message: `${label}: want ${JSON.stringify(groups)}, got ${JSON.stringify(got)} ${seedNote(seed)}` };
 }
 
@@ -294,9 +304,9 @@ test('polynomial roots: one double root among simple roots', () => {
   }
 });
 
-test('polynomial roots: higher multiplicities, and several repeated roots in one polynomial', {
-  todo: 'Phase 15a (D78): the cluster test is too narrow from multiplicity 3 on, and for several repeated roots',
-}, () => {
+// Phase 15a (D78): the cluster test was too narrow from multiplicity 3 on, and for several
+// repeated roots; checked over 30 seeds.
+test('polynomial roots: higher multiplicities, and several repeated roots in one polynomial', () => {
   const r = rng(SEED + 6);
   let failed = 0;
   for (let t = 0; t < 100; t++) {
@@ -309,17 +319,19 @@ test('polynomial roots: higher multiplicities, and several repeated roots in one
     }
     if (!checkMultiplicities(groups, bits, 'repeated roots', SEED + 6).ok) failed++;
   }
-  // For example (x + 2.5)²(x + 1.75)⁵: the five-fold root comes back as five roots
+  // For example (x + 2.5)²(x + 1.75)⁵: the five-fold root came back as five roots
   // about 0.005 apart, slightly complex.
   assert.equal(failed, 0, `${failed} of 100 polynomials`);
 });
 
-test('polynomial roots: ill-conditioned polynomials give roots of the polynomial, or say they haven\'t converged', () => {
+test('polynomial roots: ill-conditioned polynomials give roots of the polynomial, and say how far off they can be', () => {
   // Many real roots crowded into [−2, 2] at high degree: no algorithm in double
   // precision can place them (the coefficients don't determine them), but every root
   // must be counted, and when the result says it has converged, every root reported must
   // be a root of the polynomial to rounding level. (When it hasn't, the Solve tab says
-  // so.) Whether a cluster is called one multiple root is Phase 15a's question.
+  // so.) They were also stated to 12 figures, and clusters of them called roots of
+  // multiplicity up to 24 (D78); now every true root must lie within what is reported
+  // for the nearest root: its uncertainty, or for a repeated root its spread (15a).
   const r = rng(SEED + 7);
   let converged = 0;
   for (let t = 0; t < 30; t++) {
@@ -330,6 +342,11 @@ test('polynomial roots: ill-conditioned polynomials give roots of the polynomial
     const where = `degree ${reals.length} ${seedNote(SEED + 7)}`;
     assert.equal(res.roots.reduce((s, z) => s + z.multiplicity, 0), reals.length, `count: ${where}`);
     assert.ok(res.roots.every((z) => Number.isFinite(z.re) && Number.isFinite(z.im)), where);
+    for (const v of reals) {
+      const z = closest(res.roots, v, 0);
+      const off = Math.hypot(z.re - v, z.im);
+      assert.ok(off <= 1.25 * Math.max(z.uncertainty, z.spread) + 4 * EPS, `${v} is ${off} from ${z.re} + ${z.im}i (×${z.multiplicity}, ± ${z.uncertainty}, spread ${z.spread}): ${where}`);
+    }
     if (!res.converged) continue;
     converged++;
     for (const z of res.roots) {

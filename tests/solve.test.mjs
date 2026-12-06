@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { analyse } from '../src/js/expr/model.js';
-import { solveEquation, solvePolynomial, solveSystem, polynomialText } from '../src/js/expr/solve.js';
+import {
+  solveEquation, solvePolynomial, solveSystem, polynomialText, polynomialRootLines, polynomialNote, rootDigits, complexText,
+} from '../src/js/expr/solve.js';
 import { serialize, deserialize } from '../src/js/state/persist.js';
 import { defaultState } from '../src/js/state/defaults.js';
 
@@ -175,4 +177,46 @@ test('solveEquation: a range with only one end given', () => {
   assert.deepEqual(to.range, [-35, -15]);
   assert.deepEqual(solveEquation(A, 'x = 1', { from: '-3' }).range, [-3, 10]);
   assert.match(solveEquation(A, 'x = 1', { from: '5', to: '2' }).error.message, /empty/);
+});
+
+test('polynomial roots: sensitive and spread-out roots are shown as such (15a)', () => {
+  const lines = (text) => {
+    const r = solvePolynomial(A, text);
+    return { r, cards: r.roots.map((z) => polynomialRootLines(z, r.variable)), note: polynomialNote(r) };
+  };
+  // Ordinary polynomials read as before.
+  const cubic = lines('(x - 1)^3 (x + 2)');
+  assert.deepEqual(cubic.cards.map((c) => c.main), ['x = −2', 'x = 1  (×3)']);
+  assert.deepEqual(cubic.cards.map((c) => c.detail), ['residual 0', 'residual 0']);
+  assert.doesNotMatch(cubic.note, /sensitive|Rounding/);
+  assert.deepEqual(lines('x^3 - 2x - 5').cards.map((c) => c.main), ['x = 2.09455148154', 'x = −1.04727574077 + 1.13593988909i', 'x = −1.04727574077 − 1.13593988909i']);
+  // Wilkinson's polynomial: from 3 on, each root to the figures its uncertainty allows.
+  const w = lines(Array.from({ length: 20 }, (_, i) => `(x - ${i + 1})`).join(''));
+  assert.equal(w.cards[0].main, 'x = 1');
+  assert.equal(w.cards[14].main, 'x ≈ 15');
+  assert.match(w.cards[14].detail, /^± 0\.\d+ · residual/);
+  assert.match(w.note, /Roots marked ≈ are sensitive: rounding in the coefficients alone could move them by the ± shown/);
+  // 13 roots 0.05 apart: every one is sensitive, and some may be real though shown complex.
+  const close = lines(Array.from({ length: 13 }, (_, i) => `(x - ${(1 + 0.05 * i).toFixed(2)})`).join(''));
+  assert.ok(close.cards.every((c) => c.sensitive && c.main.startsWith('x ≈ ')));
+  assert.match(close.note, /These roots are sensitive.*Some of the complex ones may really be real\./);
+  // (x − 0.1)⁴: one root, but the rounded coefficients spread it out, and the card says so.
+  const tenth = lines('(x - 0.1)^4');
+  assert.equal(tenth.cards.length, 1);
+  assert.equal(tenth.cards[0].main, 'x = 0.1  (×4)');
+  assert.match(tenth.cards[0].detail, /^or 4 roots within ± 0\.0000\d+ · residual/);
+  assert.match(tenth.note, /Rounding in the coefficients splits a repeated root/);
+});
+
+test('rootDigits and complexText', () => {
+  assert.equal(rootDigits(10, 4.5e-9), 11);
+  assert.equal(rootDigits(1.27, 0.004), 4); // 1.270 ± 0.004
+  assert.equal(rootDigits(0.02, 0.4), 1);
+  assert.equal(rootDigits(5, 0), 12);
+  assert.equal(rootDigits(5, 1e-20), 12);
+  assert.equal(rootDigits(0, 0.1), 1);
+  assert.equal(rootDigits(3, Infinity), 1);
+  assert.equal(complexText(1.2714, 0.0214, 3, 1), '1.27 + 0.02i');
+  assert.equal(complexText(0, -1), '−i');
+  assert.equal(complexText(-2, 0), '−2');
 });

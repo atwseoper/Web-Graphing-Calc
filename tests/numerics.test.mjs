@@ -175,13 +175,21 @@ test('polyRoots: close distinct roots stay separate; scaled quadratics (11a)', (
   const r80 = polyRoots(c80);
   assert.equal(r80.roots.length, 80);
   assert.ok(r80.roots.every((z) => z.multiplicity === 1 && z.residual < 1e-13 && Math.abs(Math.hypot(z.re, z.im) - 1) < 1e-12));
-  // 13 roots 0.05 apart are badly conditioned, but they are 13 roots, not one ×13.
+  // 13 roots 0.05 apart are badly conditioned, but they are 13 roots, not one ×13. The
+  // polynomial is within rounding of one with a double or triple root, but nothing in
+  // its roots singles one out (15a), and each root says how far off it can be.
   const r13 = polyRoots(fromRoots(Array.from({ length: 13 }, (_, i) => 1 + 0.05 * i)));
   assert.equal(r13.roots.length, 13);
-  assert.ok(r13.roots.every((z) => z.multiplicity === 1 && z.residual < 1e-13));
+  assert.ok(r13.roots.every((z) => z.multiplicity === 1 && z.residual < 1e-13 && z.uncertainty > 1e-4));
+  for (let i = 0; i < 13; i++) {
+    const v = 1 + 0.05 * i;
+    assert.ok(r13.roots.some((z) => Math.hypot(z.re - v, z.im) <= z.uncertainty), `${v} beyond every root's uncertainty`);
+  }
   // Exact repeated roots are still grouped, and the group's centre is refined.
   const r10 = polyRoots(fromRoots(Array(10).fill(3)));
-  assert.deepEqual(r10.roots.map((z) => [z.re, z.im, z.multiplicity]), [[3, 0, 10]]);
+  assert.deepEqual(r10.roots.map((z) => [z.re, z.im, z.multiplicity, z.spread]), [[3, 0, 10, 0]]);
+  // (x − 1)³⁰ was ten roots, up to ×21 (15a).
+  assert.deepEqual(polyRoots(fromRoots(Array(30).fill(1))).roots.map((z) => [z.re, z.im, z.multiplicity, z.spread]), [[1, 0, 30, 0]]);
   const mixed = polyRoots(fromRoots([0.1, 0.1, 0.1, 0.1, 0.1, -2]));
   assert.deepEqual(mixed.roots.map((z) => [Math.round(z.re * 1e9) / 1e9, z.im, z.multiplicity]), [[-2, 0, 1], [0.1, 0, 5]]);
   const zeros = polyRoots(fromRoots([0, 0, 0, 1, 1]));
@@ -274,4 +282,50 @@ test('exact trig zeros never swallow real values at large x', () => {
     assert.equal(cosExact(x), Math.cos(x));
     assert.equal(tanExact(x), Math.tan(x));
   }
+});
+
+test('polyRoots: repeated roots with others close by, and how far roots can be off (15a)', () => {
+  const fromRoots = (rs) => {
+    let c = [1];
+    for (const r of rs) {
+      const n = Array(c.length + 1).fill(0);
+      for (let i = 0; i < c.length; i++) {
+        n[i + 1] += c[i];
+        n[i] -= r * c[i];
+      }
+      c = n;
+    }
+    return c;
+  };
+  const groups = (rs) => polyRoots(fromRoots(rs)).roots.map((z) => [z.re, z.im, z.multiplicity]);
+  // (x + 2.5)²(x + 1.75)⁵ came back with the five-fold root as five roots ~0.005 apart.
+  assert.deepEqual(groups([-2.5, -2.5, ...Array(5).fill(-1.75)]), [[-2.5, 0, 2], [-1.75, 0, 5]]);
+  // Three six-fold roots, exactly, and complex repeated roots: (x² + 1)³(x − 2).
+  assert.deepEqual(groups([...Array(6).fill(-2.25), ...Array(6).fill(-1.5), ...Array(6).fill(-0.625)]), [[-2.25, 0, 6], [-1.5, 0, 6], [-0.625, 0, 6]]);
+  let c = [-2, 1];
+  for (let k = 0; k < 3; k++) c = c.flatMap((v, i) => [v]).reduce((acc, v, i) => { acc[i] += v; acc[i + 2] += v; return acc; }, Array(c.length + 2).fill(0));
+  assert.deepEqual(polyRoots(c).roots.map((z) => [z.re, z.im, z.multiplicity]), [[2, 0, 1], [0, 1, 3], [0, -1, 3]]);
+  // Rounding the coefficients of (x + 2.875)⁶(x + 1.875)⁶(x + 1)⁶ spreads each root over
+  // ±0.1: still grouped, the centres as accurate as the coefficients allow (the middle
+  // one moves 2.4·10⁻⁷ by rounding alone), and each says how spread it is.
+  const spread = polyRoots(fromRoots([...Array(6).fill(-2.875), ...Array(6).fill(-1.875), ...Array(6).fill(-1)]));
+  assert.deepEqual(spread.roots.map((z) => z.multiplicity), [6, 6, 6]);
+  for (const [z, v] of spread.roots.map((w, i) => [w, [-2.875, -1.875, -1][i]])) {
+    assert.ok(Math.abs(z.re - v) <= z.uncertainty && z.uncertainty < 1e-3 && z.spread > 0.01 && z.spread < 0.2, JSON.stringify(z));
+  }
+  // Exact repeated roots have no spread; (x − 0.1)⁴'s coefficients are rounded.
+  assert.equal(polyRoots(fromRoots([1, 1, 1, -2])).roots[1].spread, 0);
+  const tenth = polyRoots(fromRoots([0.1, 0.1, 0.1, 0.1])).roots;
+  assert.ok(tenth.length === 1 && tenth[0].multiplicity === 4 && Math.abs(tenth[0].re - 0.1) < 1e-15 && tenth[0].spread > 1e-6, JSON.stringify(tenth));
+  // Wilkinson's roots 1…20: right to within the uncertainty each one gives, which grows
+  // from rounding level at 1 to about 0.7 at 15.
+  const w = polyRoots(fromRoots(Array.from({ length: 20 }, (_, i) => i + 1)));
+  assert.equal(w.roots.length, 20);
+  for (let k = 1; k <= 20; k++) {
+    const z = w.roots.find((q) => Math.abs(q.re - k) < 0.5);
+    assert.ok(z && Math.hypot(z.re - k, z.im) <= z.uncertainty, `${k}: ${JSON.stringify(z)}`);
+  }
+  assert.ok(w.roots[0].uncertainty < 1e-12 && Math.max(...w.roots.map((z) => z.uncertainty)) > 0.1);
+  // Well-separated roots are not sensitive.
+  assert.ok(polyRoots([-6, 11, -6, 1]).roots.every((z) => z.uncertainty < 1e-12));
 });
