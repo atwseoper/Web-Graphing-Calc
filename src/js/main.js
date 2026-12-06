@@ -1,6 +1,6 @@
 // Entry point: wires state, analysis and the UI together.
 import { createStore } from './state/store.js';
-import { loadWithCuts, save } from './state/persist.js';
+import { loadWithCuts, saveChecked } from './state/persist.js';
 import { analyse } from './expr/model.js';
 import { createGraphView } from './ui/graph-view.js';
 import { createExprList } from './ui/expr-list.js';
@@ -22,6 +22,7 @@ import { isExpr, normalizeRows, sameForAnalysis } from './state/rows.js';
 import { decodeShare, openProject, shareValueFromHash, projectSummary } from './state/share.js';
 import { createShareMenu } from './ui/share-menu.js';
 import { showToast } from './ui/toast.js';
+import { createStorageStatus } from './ui/storage-status.js';
 import { createShareConfirm } from './ui/share-confirm.js';
 import { createConfirm } from './ui/confirm.js';
 import { setUpInstall } from './ui/install.js';
@@ -61,7 +62,15 @@ const fitCache = createFitCache();
 const getFits = () => fitCache.all(store.get(), analysis)
   .filter(({ set, fit, result }) => !set.hidden && !fit.hidden && result && result.f && (set.display || 'scatter') === 'scatter');
 
-const persist = debounce(() => storage && save(storage, store.get()), 400);
+// Auto-save, 400 ms after the last change. A save that fails (storage full or refused) or
+// that is near the limit is said, with “Save project file” (Phase 12b, D77); shareMenu is
+// made below, before any save can happen.
+let storageStatus = null;
+const persist = debounce(() => {
+  const state = store.get();
+  const result = saveChecked(storage, state);
+  if (storageStatus) storageStatus.update(result, state);
+}, 400);
 window.addEventListener('pagehide', () => persist.flush());
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') persist.flush();
@@ -254,6 +263,7 @@ function applyOpened(next, message, opened = null) {
 const shareMenu = createShareMenu({
   popover: $('share-menu'), toggleBtn: $('btn-share'), store, graph, getAnalysis, getFits, onOpen: applyOpened, shiftedNote,
 });
+storageStatus = createStorageStatus({ saveProjectFile: () => shareMenu.saveProjectFile() });
 
 // A shared link asks before it replaces anything (D47): the project is decoded and
 // checked, then the dialog shows a summary; only Open applies it. Project files the user
@@ -290,7 +300,7 @@ async function openFromHash() {
 }
 window.addEventListener('hashchange', openFromHash);
 setUpInstall();
-setUpOffline({ isBuilt, beforeReload: () => storage && persist.flush() });
+setUpOffline({ isBuilt, beforeReload: () => persist.flush() });
 
 const panel = $('panel');
 createSheet({ panel, handle: $('sheet-handle') });

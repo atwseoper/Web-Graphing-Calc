@@ -265,3 +265,60 @@ test('Taylor polynomials, Solve and fits run out of Σ/Π work with a message, n
   assert.match(f.value.error.message, /^Too much work: fitting this model needs more than 5 million/);
   assert.ok(f.ms < 3000, `fit: ${f.ms} ms`);
 });
+
+// ---- Phase 12b: saving (D77) ---------------------------------------------------------------
+
+test('serialize gives the same text as before, and reuses the data part while it is unchanged', async () => {
+  const { saveChecked, STORAGE_KEY } = await import('../src/js/state/persist.js');
+  const s = defaultState();
+  const points = Array.from({ length: 100_000 }, (_, i) => ({ x: i / 7, y: Math.sin(i) * 1000, s: null, off: false }));
+  const state = { ...s, rows: [newRow(1, '#2f6fed', 'y = x')], data: { sets: [newDataSet(3, '#0f9d8a', 'Big', points)], nextId: 4, active: 3 } };
+  const first = timed(() => serialize(state));
+  // Typing in a row: a new state with the same data object.
+  const typed = { ...state, rows: [newRow(1, '#2f6fed', 'y = x^2')] };
+  const second = timed(() => serialize(typed));
+  assert.ok(second.ms < first.ms / 3 + 5, `${first.ms} ms, then ${second.ms} ms`);
+  // The same text as serialising everything afresh (a copy of the data isn't in the cache).
+  assert.equal(second.value, serialize({ ...typed, data: JSON.parse(JSON.stringify(typed.data)) }));
+  assert.equal(deserialize(second.value).data.sets[0].points.length, 100_000);
+  // A change to the data is saved.
+  const trimmed = { ...typed, data: { ...typed.data, sets: [{ ...typed.data.sets[0], points: points.slice(0, 10) }] } };
+  assert.equal(deserialize(serialize(trimmed)).data.sets[0].points.length, 10);
+
+  // saveChecked reports the size of what was saved, and why a save failed.
+  const map = new Map();
+  const ok = saveChecked({ setItem: (k, v) => map.set(k, v) }, typed);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.chars, map.get(STORAGE_KEY).length);
+  const quota = (name, code) => ({ setItem() { const e = new Error('quota'); e.name = name; e.code = code; throw e; } });
+  assert.deepEqual(saveChecked(quota('QuotaExceededError', 22), typed), { ok: false, chars: ok.chars, reason: 'full' });
+  assert.equal(saveChecked(quota('NS_ERROR_DOM_QUOTA_REACHED', 1014), typed).reason, 'full');
+  // Small work can find the storage full too: other pages on the same site share it.
+  assert.equal(saveChecked(quota('QuotaExceededError', 22), s).reason, 'full');
+  assert.equal(saveChecked(null, s).reason, 'unavailable');
+  assert.equal(saveChecked({ setItem() { throw new Error('denied'); } }, s).reason, 'unavailable');
+});
+
+test('storage warnings: near the limit, full, and refused', async () => {
+  const { storageNotice, STORAGE_ALLOWANCE, STORAGE_WARN_FROM, largestSet } = await import('../src/js/state/storage.js');
+  assert.equal(STORAGE_ALLOWANCE, 5_000_000);
+  assert.equal(STORAGE_WARN_FROM, 4_000_000);
+  const s = defaultState();
+  const pts = (n) => Array.from({ length: n }, (_, i) => ({ x: i, y: i, s: null, off: false }));
+  const state = { ...s, data: { sets: [newDataSet(1, '#000000', 'Small', pts(10)), newDataSet(2, '#000000', 'Pendulum', pts(100000))], nextId: 3, active: 1 } };
+  assert.equal(largestSet(state).name, 'Pendulum');
+  assert.equal(largestSet(s), null);
+  assert.equal(storageNotice({ ok: true, chars: 3_999_999 }, state), null);
+  const near = storageNotice({ ok: true, chars: 4_200_000 }, state);
+  assert.equal(near.level, 'near');
+  assert.equal(near.text, 'Storage is nearly full: your work takes 4.2 of about 5.0 MB. Save a project file, or trim or delete a large data set (the largest is “Pendulum”, 100,000 points), so changes can still be saved.');
+  const full = storageNotice({ ok: false, chars: 5_300_000, reason: 'full' }, state);
+  assert.equal(full.level, 'full');
+  assert.equal(full.text, 'Your latest changes aren’t saved: this browser’s storage for the site is full (your work takes 5.3 MB). Save a project file to keep them, or trim or delete a large data set (the largest is “Pendulum”, 100,000 points).');
+  assert.equal(storageNotice({ ok: false, chars: 20_000, reason: 'full' }, s).text, 'Your latest changes aren’t saved: this browser’s storage for the site is full, though your work takes less than 0.1 MB: other pages on the same site share the storage. Save a project file to keep them.');
+  const refused = storageNotice({ ok: false, chars: 300, reason: 'unavailable' }, s);
+  assert.equal(refused.level, 'unavailable');
+  assert.match(refused.text, /^Your work isn’t being saved: this browser won’t let the page store it/);
+  // Without data sets there is nothing to suggest trimming.
+  assert.equal(storageNotice({ ok: true, chars: 4_100_000 }, s).text, 'Storage is nearly full: your work takes 4.1 of about 5.0 MB. Save a project file, so changes can still be saved.');
+});

@@ -6,10 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Every job, pull requests included, can only read the repository. Only the deploy job,
+# which runs for main alone, gets the rights to publish the site (Phase 12b, D77).
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages-${{ github.ref }}
@@ -41,6 +41,9 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
