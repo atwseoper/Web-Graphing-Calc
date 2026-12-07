@@ -106,10 +106,18 @@ of graph; dragging a point; secant, Taylor and derivative together; a θ sweep; 
 solution curve; the exported PNG (byte for byte); “Add sliders”; Taylor's coefficient
 table and Add to graph; a list's Show all; deleting a folder (the card, then Keep them);
 " making a note; setting a slider; moving between rows and moving a row from the keyboard;
-and rows with errors, a loop and a Σ over its budget. A difference of a few pixels at an
+rows with errors, a loop and a Σ over its budget; digitising a photo by axes (calibrated,
+three points, a drag, nudges and an undo, then added); known length with wheel zoom and
+Escape twice; pasting data with a decimal comma, a bad cell and σy; editing the table;
+switching, renaming and deleting data sets; and a histogram with its bin width, column and
+statistics. Screenshots taken part-way through (dialogs, the digitiser's steps) are
+compared too. A difference of a few pixels at an
 icon's edge (anti-aliasing that varies between runs of one build) is tolerated.
 
 - *14a (D85):* all 42 scenarios then in the list match main.
 - *14b, graph view (D86):* all 54 match main.
 - *14b, expression list (D87):* all 62 match main; the ▷ of a slider, a secant and a cobweb
   play and pause as before.
+- *14b, data panel and digitiser (D88):* all 68 match main, and the 7 screenshots taken
+  part-way through; touch placing in the digitiser and the magnifier's hold to aim behave
+  as before.
