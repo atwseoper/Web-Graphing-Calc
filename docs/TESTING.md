@@ -87,3 +87,23 @@ decision in `docs/DESIGN.md`. *Not checked yet* marks checks still to do.
 - *Not checked yet:* a real phone; the Calc tab and Riemann sums, which use the same
   integrator (their Node tests pass).
 
+
+### Phase 14 (D84), in headless Chrome against main
+
+Phase 14 changes the structure, not the behaviour, so each PR is compared with main in
+headless Chrome (Playwright, kept out of the repository): the same scenarios run on both
+builds, and their screenshots are compared pixel by pixel and their text (the panel,
+toasts, settings) and saved state exactly, with the build stamp left out. The scenarios,
+at 390 × 844 unless marked: every example (also at 1280 × 800); the analysis panel for
+`y = x^2 - 3x` and `r = 2`, an error, a slider and a table; each kind of row (1280 × 800);
+polar in degrees with a domain error; log axes; notes and folders; data with line,
+polynomial, exponential and custom fits, bands and residuals (also at 1280 × 800), a box
+plot and a histogram; Solve (two equations, two polynomials, a linear and a non-linear
+system); typing a row and opening its analysis; adding rows, a note and a folder, then
+undo; wheel zoom, a pan, a double click and a tap; a tap on a curve and on a point of
+interest; Calc with five entries; Settings; editing a data cell; zoom to fit on six kinds
+of graph; dragging a point; secant, Taylor and derivative together; a θ sweep; placing a
+solution curve; and the exported PNG (byte for byte).
+
+- *14a (D85):* all 42 scenarios then in the list match main.
+- *14b, graph view (D86):* all 54 match main.
