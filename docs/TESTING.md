@@ -103,7 +103,13 @@ system); typing a row and opening its analysis; adding rows, a note and a folder
 undo; wheel zoom, a pan, a double click and a tap; a tap on a curve and on a point of
 interest; Calc with five entries; Settings; editing a data cell; zoom to fit on six kinds
 of graph; dragging a point; secant, Taylor and derivative together; a θ sweep; placing a
-solution curve; and the exported PNG (byte for byte).
+solution curve; the exported PNG (byte for byte); “Add sliders”; Taylor's coefficient
+table and Add to graph; a list's Show all; deleting a folder (the card, then Keep them);
+" making a note; setting a slider; moving between rows and moving a row from the keyboard;
+and rows with errors, a loop and a Σ over its budget. A difference of a few pixels at an
+icon's edge (anti-aliasing that varies between runs of one build) is tolerated.
 
 - *14a (D85):* all 42 scenarios then in the list match main.
 - *14b, graph view (D86):* all 54 match main.
+- *14b, expression list (D87):* all 62 match main; the ▷ of a slider, a secant and a cobweb
+  play and pause as before.
