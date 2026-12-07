@@ -1,8 +1,10 @@
 // The analysis panel under a y = f(x) or polar row (Phase 13c, D80): what each of its
-// fields says, worked out here without the DOM so it can be tested in Node.
-// ui/expr-list.js puts the results on the page.
+// fields says, worked out here without the DOM so it can be tested in Node. Since Phase
+// 14b this includes the visual calculus lines (Riemann sum, Taylor polynomial, secant).
+// ui/rows/analysis-panel.js puts the results on the page.
 import { formatNumber } from './format.js';
 import { defaultDomain } from './model.js';
+import { taylorSummary } from './taylor.js';
 import { integrate } from '../numerics/integrate.js';
 import { discreteSum } from '../numerics/distributions.js';
 
@@ -140,4 +142,69 @@ export function poiField(data, max = MAX_POI_CHIPS) {
     ? `In view, x from ${fmt(data.xMin, 4)} to ${fmt(data.xMax, 4)}. Tap a point to mark it. Points closer together than the screen can show may be missed.${more}`
     : `No roots, extrema or intersections for x from ${fmt(data.xMin, 4)} to ${fmt(data.xMax, 4)}. Pan or zoom to look elsewhere.`;
   return { head, chips, key };
+}
+
+// ---- visual calculus (Phase 6b; moved out of the view in Phase 14b) ----------------------
+
+export const METHOD_NAMES = { left: 'Left', right: 'Right', mid: 'Midpoint', trap: 'Trapezium' };
+const SUBSCRIPT = '₀₁₂₃₄₅₆₇₈₉';
+export const subscript = (k) => String(k).replace(/\d/g, (d) => SUBSCRIPT[d]);
+
+// The Riemann sum's line from riemannOf's result: { text, error } ('' when off).
+export function riemannField(rs) {
+  if (!rs) return { text: '', error: false };
+  if (rs.error) return { text: rs.error, error: true };
+  if (rs.need) return { text: 'Set the integral range above (∫ from … to …) to see the sum.', error: true };
+  if (!rs.res.ok) return { text: rs.res.message, error: true };
+  const parts = [`${METHOD_NAMES[rs.method]} sum = ${fmt(rs.res.value, 10)}`];
+  if (rs.exact.ok) {
+    parts.push(`∫ = ${fmt(rs.exact.value, 10)}`);
+    const diff = rs.res.value - rs.exact.value;
+    parts.push(`difference ${diff < 0 ? MINUS : '+'}${fmt(Math.abs(diff), 4)}`);
+  }
+  return { text: prettyMinus(parts.join(' · ')), error: false };
+}
+
+// Why there is no Taylor polynomial, from taylorOf's result whose series failed.
+export function taylorProblem(tp, r) {
+  const fname = r.kind === 'function' ? `${r.name}(x)` : 'This function';
+  const { res } = tp;
+  if (res.reason === 'numeric') {
+    return res.name
+      ? `No Taylor polynomial: ${res.name === '!' ? 'the factorial !' : res.name} has no exact derivative here.`
+      : 'No Taylor polynomial: part of this has no exact derivative.';
+  }
+  if (res.reason === 'undefined') {
+    return res.order > 0
+      ? `No Taylor polynomial about x = ${fmt(tp.x0)}: ${fname} isn't smooth there (a derivative is undefined).`
+      : `No Taylor polynomial about x = ${fmt(tp.x0)}: ${fname} is undefined there.`;
+  }
+  return 'No Taylor polynomial: this is too complicated to expand.';
+}
+
+// The Taylor polynomial's line from taylorOf's result: { text, error, ok, more, opts }.
+// ok: there is a polynomial (it can be added to the graph); more: the summary leaves
+// terms out, so the table of every coefficient can be opened; opts: { exact, x0Exact }
+// for the table.
+export function taylorField(tp, r) {
+  if (!tp) return { text: '', error: false, ok: false };
+  if (tp.error) return { text: tp.error, error: true, ok: false };
+  if (!tp.res.ok) return { text: taylorProblem(tp, r), error: true, ok: false };
+  const opts = { exact: tp.res.exact, x0Exact: tp.res.x0Exact };
+  const summary = taylorSummary(tp.res.coeffs, tp.x0, opts);
+  return {
+    text: `P${subscript(tp.n)}(x) = ${summary.text}`, error: false, ok: true, more: summary.shown < summary.total, opts,
+  };
+}
+
+// The secant line from secantOf's result: { text, error } ('' when off).
+export function secantField(sc, r) {
+  if (!sc) return { text: '', error: false };
+  if (sc.error) return { text: sc.error, error: true };
+  if (!sc.ok) return { text: `The function is undefined at x = ${fmt(sc.x0)} or x + h = ${fmt(sc.x0 + sc.h)}`, error: true };
+  const name = r.kind === 'function' ? `${r.name}′` : 'f′';
+  const where = sc.fromAtX ? '' : ' (x = 0: set At x above to move it)';
+  const parts = [`h = ${fmt(sc.h, 4)}`, `secant gradient ${fmt(sc.m, 8)}`];
+  if (Number.isFinite(sc.slope)) parts.push(`${name}(${fmt(sc.x0, 6)}) = ${fmt(sc.slope, 8)}`);
+  return { text: prettyMinus(parts.join(' · ')) + where, error: false };
 }
