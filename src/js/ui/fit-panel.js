@@ -1,6 +1,8 @@
 // Fits of the active data set, shown as cards in the Data tab: model picker, the fitted
 // equation, parameters with standard errors and 95% intervals, goodness of fit, bands,
-// residual plot, starting values, "Add to graph" and "Copy results".
+// residual plot, starting values, "Add to graph" and "Copy results". A non-linear fit
+// being worked out in the Web Worker (Phase 14c) keeps its previous result, faded with
+// "Working…" once it takes a moment (ui/working.js).
 import { h, setText, setHidden } from './dom.js';
 import { ICONS } from './icons.js';
 import { copyText, flashLabel } from './export.js';
@@ -12,6 +14,7 @@ import {
 import { newFit, nextColor, usedColors } from '../state/defaults.js';
 import { createCharCount, renderCharCount } from './char-count.js';
 import { MAX_FIELD, MAX_CUSTOM_MODEL } from '../state/limits.js';
+import { showsWorking } from './working.js';
 
 // Models offered in the picker, in order.
 export const MODEL_CHOICES = ['line', 'poly', 'exp', 'power', 'log', 'logistic', 'sin', 'gauss', 'custom'];
@@ -136,16 +139,21 @@ export function createFitPanel({ store, getAnalysis, fitCache, onSendToGraph }) 
     c.options = h('div', { class: 'fit-actions' }, c.weight, c.residBtn, c.bands);
     c.actions = h('div', { class: 'fit-actions' }, c.send, c.copy, c.detailsBtn);
     c.body = h('div', { class: 'fit-body' }, c.formula, c.params, c.stats, c.notes, c.options, c.residBox, c.actions, c.details);
+    c.working = h('p', { class: 'working-note', 'aria-live': 'polite', hidden: true }, 'Working…');
     c.li = h('li', { class: 'fit-card' },
       h('div', { class: 'fit-head' }, c.swatch, c.model, c.degree, h('span', { class: 'bar-spacer' }), c.del),
-      c.customRow, c.customHelp, c.error, c.startBox, c.body);
+      c.customRow, c.customHelp, c.working, c.error, c.startBox, c.body);
     return c;
   }
 
   function renderCard(c, fit, set) {
     const analysis = getAnalysis();
     const r = fitCache.result(set, fit, analysis, store.get().data);
-    c.result = r && !r.error && !r.empty ? r : null;
+    // While the worker works on it: the previous result (or none), faded after a moment.
+    const slow = !!r && showsWorking(r.pending);
+    setHidden(c.working, !slow);
+    c.li.classList.toggle('is-pending', slow);
+    c.result = r && !r.error && !r.empty && r.model ? r : null;
     c.li.style.setProperty('--row-color', fit.color);
     c.swatch.classList.toggle('is-off', fit.hidden);
     c.swatch.setAttribute('aria-pressed', String(!fit.hidden));

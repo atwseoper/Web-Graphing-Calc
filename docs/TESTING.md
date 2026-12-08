@@ -121,3 +121,15 @@ icon's edge (anti-aliasing that varies between runs of one build) is tolerated.
 - *14b, data panel and digitiser (D88):* all 68 match main, and the 7 screenshots taken
   part-way through; touch placing in the digitiser and the magnifier's hold to aim behave
   as before.
+- *14c, the worker (D89):* all 68 match main (Solve answers and fits now arrive from the
+  worker a moment after the page draws, and end up the same). Also checked: typing a
+  6-unknown system with no solution (`x^2+y^2+z^2+u^2+v^2+w^2 = -1` and five more) causes
+  no long tasks; changing the model of a 7-parameter custom fit of 3,000 points shows
+  “Working…”, fades the card and the curve, and ends with the same card as main; the page
+  opened from `file://` starts its worker.
+
+To check by hand after Phase 14c: in Solve's System mode, type a system with no
+solution and six unknowns: the keypad keeps up, the previous answers fade with
+“Working…”, then the new answer appears. In the Data tab, change a custom model of a
+large data set: the card fades with “Working…” and the curve fades on the graph, then
+both update.

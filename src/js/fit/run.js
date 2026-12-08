@@ -1,8 +1,11 @@
 // Runs a fit of a data set and works out its statistics. Pure module – no DOM access.
 //
-// runFit(analysis, set, fit) -> { error } | { empty } | result, where result is
+// runFit(analysis, set, fit, options) -> { error } | { empty } | result, where result is
 //   { model, method, values, se, ci, cov, corr, q, n, p, dof, rss, r2, adjR2, rmse, s,
-//     weighted, chi2, chi2red, pValue, f(x), meanVar(x), residuals, notes, equation }
+//     weighted, chi2, chi2red, pValue, f(x), meanVar(x), residuals, notes, equation,
+//     solution? }
+// solution (non-linear fits): the plain numbers that options.solution takes to finish the
+// fit again without searching (Phase 14c: the worker searches, the page finishes).
 //
 // Statistics (D6):
 //   unweighted: s² = RSS/(n − p), Cov = s²(JᵀJ)⁻¹, 95% intervals with Student t(n − p)
@@ -29,6 +32,14 @@ export function runFit(analysis, set, fit, options = {}) {
   const result = withWork(acct, () => runFitIn(analysis, set, fit, options));
   if (acct.exceeded) return fail(workMessage(acct, 'fit'));
   return result;
+}
+
+// Is this fit an iterative (non-linear) one, which is worth running in the worker (Phase
+// 14c)? Linear fits are one QR solve, quick enough to do straight away; models that are
+// empty or have errors are reported straight away too.
+export function isIterativeFit(analysis, fit) {
+  const model = buildModel(analysis, fit);
+  return !model.empty && !model.error && !model.linear;
 }
 
 function runFitIn(analysis, set, fit, options) {
@@ -150,6 +161,8 @@ function runFitIn(analysis, set, fit, options) {
     iterations: solved.iterations,
     notes,
   };
+  // Non-linear fits: what finishing the fit again from its solution needs (Phase 14c).
+  if (solved.solution) result.solution = solved.solution;
   try {
     result.equation = equationText(model, values);
   } catch {

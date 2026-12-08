@@ -11,6 +11,9 @@ import { createSolvePanel } from './ui/solve-panel.js';
 import { createDataPanel } from './ui/data-panel.js';
 import { createFitPanel } from './ui/fit-panel.js';
 import { createFitCache } from './fit/cache.js';
+import { runFit } from './fit/run.js';
+import { createWorkerClient } from './ui/worker-client.js';
+import { WORKING_MS } from './ui/working.js';
 import { createHelp } from './ui/help.js';
 import { symbolShortcut } from './expr/shortcuts.js';
 import { newRow, nextColor } from './state/defaults.js';
@@ -56,7 +59,25 @@ const COLUMN_REF = /[Dd](?:_\w+)?\.[xy]/;
 const usesColumns = (state) => state.rows.some((r) => isExpr(r) && COLUMN_REF.test(r.text))
   || state.data.sets.some((set) => set.fits.some((f) => f.model === 'custom' && COLUMN_REF.test(f.custom)));
 const getAnalysis = () => analysis;
-const fitCache = createFitCache();
+// Non-linear fits and the Solve tab run in a Web Worker (Phase 14c, D89), so typing never
+// waits for them; their previous results stay on screen meanwhile.
+const worker = createWorkerClient();
+let fitTimer = 0;
+const refreshFits = () => {
+  clearTimeout(fitTimer);
+  dataPanel.render(store.get());
+  graph.requestDraw();
+};
+const fitCache = createFitCache(runFit, {
+  worker,
+  getState: () => store.get(),
+  onChange: refreshFits,
+  // Fade the fits still being worked on once they have taken a moment (ui/working.js).
+  onStart: () => {
+    clearTimeout(fitTimer);
+    fitTimer = setTimeout(refreshFits, WORKING_MS + 20);
+  },
+});
 // Fits drawn on the graph: those of visible data sets, with a result.
 // Fits are drawn over a data set's points, not over its histogram or box plot (Phase 7b).
 const getFits = () => fitCache.all(store.get(), analysis)
@@ -184,7 +205,9 @@ $('btn-examples-hint').addEventListener('click', () => help.open('examples'));
 const examplesHint = $('examples-hint');
 const isBlank = (state) => !state.data.sets.length && state.rows.every((r) => isExpr(r) && !r.text.trim());
 
-const solvePanel = createSolvePanel({ root: $('tab-solve'), store, getAnalysis, onShowOnGraph: showOnGraph });
+const solvePanel = createSolvePanel({
+  root: $('tab-solve'), store, getAnalysis, onShowOnGraph: showOnGraph, worker,
+});
 
 const fitPanel = createFitPanel({
   store, getAnalysis, fitCache, onSendToGraph: (equation) => showOnGraph({ graph: [equation] }),

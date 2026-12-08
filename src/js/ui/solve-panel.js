@@ -1,6 +1,8 @@
 // Solve tab: one equation (any unknown), polynomials (all roots, including complex),
 // and linear systems. Results update as you type; "Show on graph" sends the equations
-// to the Graph tab.
+// to the Graph tab. With a worker (Phase 14c, D89; ui/worker-client.js), solving runs
+// there: the previous answers stay meanwhile, faded with "Working…" once it takes a
+// moment (ui/working.js).
 import { h, setText, setHidden } from './dom.js';
 import { formatNumber } from '../expr/format.js';
 import {
@@ -8,6 +10,7 @@ import {
 } from '../expr/solve.js';
 import { createCharCount, renderCharCount } from './char-count.js';
 import { MAX_FIELD, MAX_SYSTEM } from '../state/limits.js';
+import { WORKING_MS, showsWorking } from './working.js';
 
 const ERROR_DELAY = 900;
 const MODES = [['equation', 'Equation'], ['polynomial', 'Polynomial'], ['system', 'System']];
@@ -21,10 +24,14 @@ const fmt = (v, sig = 12) => formatNumber(v, sig);
 const small = (v) => formatNumber(v, 2);
 
 
-export function createSolvePanel({ root, store, getAnalysis, onShowOnGraph }) {
+export function createSolvePanel({
+  root, store, getAnalysis, onShowOnGraph, worker = null,
+}) {
   const lastEdit = { t: 0 };
   let timer = 0;
-  let cache = { key: null, analysis: null, result: null };
+  let cache = { key: null, analysis: null, result: null, mode: null };
+  let wanted = null; // { key, analysis, mode, since }: the answer being worked out
+  let workingTimer = 0;
   let latestState = null;
 
   const update = (patch) => store.update((s) => ({ ...s, solve: { ...s.solve, ...patch } }));
@@ -122,7 +129,8 @@ export function createSolvePanel({ root, store, getAnalysis, onShowOnGraph }) {
   const errorEl = h('div', { class: 'expr-status is-error solve-error', hidden: true, 'aria-live': 'polite' });
   const results = h('div', { class: 'solve-results', 'aria-live': 'polite' });
   const note = h('p', { class: 'an-note solve-note' });
-  const showBtn = h('button', { type: 'button', class: 'primary-btn', onClick: () => cache.result && onShowOnGraph(cache.result) }, 'Show on graph');
+  const showBtn = h('button', { type: 'button', class: 'primary-btn', onClick: () => !wanted && cache.result && onShowOnGraph(cache.result) }, 'Show on graph');
+  const working = h('p', { class: 'working-note', 'aria-live': 'polite', hidden: true }, 'Working…');
   const help = h('p', { class: 'placeholder solve-help' });
   const desc = h('p', { class: 'solve-desc' });
 
@@ -131,24 +139,45 @@ export function createSolvePanel({ root, store, getAnalysis, onShowOnGraph }) {
     el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); el.blur(); } });
   }
 
-  root.append(h('div', { class: 'solve' }, modes, desc, eqSection, polySection, sysSection, errorEl, results, note, showBtn, help));
+  root.append(h('div', { class: 'solve' }, modes, desc, eqSection, polySection, sysSection, working, errorEl, results, note, showBtn, help));
 
   const syncInput = (input, value) => { if (input.value !== value) input.value = value; };
 
   // ---- rendering -------------------------------------------------------------------------------
+  // The answer for solve and analysis: { result, since } where since is when the work
+  // started while it is still going on in the worker (result is then the previous answer
+  // of the same mode, or null).
   function compute(solve, analysis) {
     const key = JSON.stringify(solve);
-    if (cache.key === key && cache.analysis === analysis) return cache.result;
-    let result;
-    if (solve.mode === 'equation') {
-      result = solveEquation(analysis, solve.equation, { solveFor: solve.solveFor, given: solve.given, from: solve.from, to: solve.to });
-    } else if (solve.mode === 'polynomial') {
-      result = solvePolynomial(analysis, solve.polynomial);
-    } else {
-      result = solveSystem(analysis, solve.system);
+    if (cache.key === key && cache.analysis === analysis) return { result: cache.result, since: null };
+    if (!worker) {
+      let result;
+      if (solve.mode === 'equation') {
+        result = solveEquation(analysis, solve.equation, { solveFor: solve.solveFor, given: solve.given, from: solve.from, to: solve.to });
+      } else if (solve.mode === 'polynomial') {
+        result = solvePolynomial(analysis, solve.polynomial);
+      } else {
+        result = solveSystem(analysis, solve.system);
+      }
+      cache = { key, analysis, result, mode: solve.mode };
+      return { result, since: null };
     }
-    cache = { key, analysis, result };
-    return result;
+    if (!wanted || wanted.key !== key || wanted.analysis !== analysis) {
+      const ask = { key, analysis, mode: solve.mode, since: Date.now() };
+      wanted = ask;
+      const state = store.get();
+      worker.run('solve', {
+        kind: 'solve', rows: state.rows, settings: state.settings, data: state.data, solve,
+      }, (result) => {
+        if (wanted !== ask) return; // something newer was asked for
+        wanted = null;
+        cache = { key, analysis, result, mode: ask.mode };
+        if (latestState) render(latestState);
+      });
+      clearTimeout(workingTimer);
+      workingTimer = setTimeout(() => latestState && render(latestState), WORKING_MS + 20);
+    }
+    return { result: cache.mode === solve.mode ? cache.result : null, since: wanted.since };
   }
 
   function render(state) {
@@ -167,7 +196,11 @@ export function createSolvePanel({ root, store, getAnalysis, onShowOnGraph }) {
     syncInput(toInput, solve.to);
     renderSystemInputs(solve.system);
 
-    const result = compute(solve, getAnalysis());
+    const { result, since } = compute(solve, getAnalysis());
+    const slow = showsWorking(since);
+    setHidden(working, !slow);
+    for (const el of [errorEl, results, note]) el.classList.toggle('is-pending', slow);
+    showBtn.disabled = since !== null;
     const editing = Date.now() - lastEdit.t < ERROR_DELAY;
     results.replaceChildren();
     setText(note, '');

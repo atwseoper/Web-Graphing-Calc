@@ -172,3 +172,32 @@
   }
   #app.full-panel .panel-body { border-top: 1px solid var(--border); }
 }
+
+/* Work going on in the Web Worker (Phase 14c, D84): once it takes a moment, the previous
+   result fades and a small "Working…" label shows (ui/working.js). */
+.working-note {
+  margin: 4px;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+.working-note::before {
+  content: '';
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-right: 0.45em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -0.05em;
+  animation: working-spin 0.8s linear infinite;
+}
+@keyframes working-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .working-note::before { animation: none; }
+}
+.solve .is-pending,
+.fit-card.is-pending .fit-body,
+.fit-card.is-pending .fit-error {
+  opacity: 0.45;
+}

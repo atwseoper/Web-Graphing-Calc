@@ -19,6 +19,10 @@ import { createHash } from 'node:crypto';
 import { bundle } from './bundle.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+// The worker's entry module, and the module the bundler replaces with the script's own
+// text (Phase 14c, D89).
+export const WORKER_ENTRY = 'js/worker/entry.js';
+export const WORKER_SOURCE = 'js/worker/source.js';
 const SRC = join(ROOT, 'src');
 const DIST = join(ROOT, 'dist');
 
@@ -48,7 +52,11 @@ export function build() {
   });
 
   html = html.replace(/<script\s+type="module"\s+src="([^"]+)"\s*><\/script>/g, (_all, src) => {
-    const js = bundle(join(SRC, src), { root: SRC }).replace(/<\/script/gi, '<\\/script');
+    // The same script also runs as the Web Worker for fits and Solve (Phase 14c): the
+    // page starts it from a blob of its own text (js/worker/source.js).
+    const js = bundle(join(SRC, src), {
+      root: SRC, workerEntry: join(SRC, WORKER_ENTRY), sourceModule: join(SRC, WORKER_SOURCE),
+    }).replace(/<\/script/gi, '<\\/script');
     return `<script>\n${js}</script>`;
   });
 
