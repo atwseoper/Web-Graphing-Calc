@@ -85,7 +85,8 @@
 .help-examples td:first-child { width: 44%; }
 .help-examples code { white-space: normal; overflow-wrap: anywhere; }
 
-/* "Open a shared project?" (D47): a short card – bottom sheet on phones, centred above. */
+/* A short question (ui/confirm.js): "Open a shared project?" (D47) and deleting a folder
+   (D74). A bottom sheet on phones, centred above. */
 .confirm-backdrop { z-index: 21; }
 .confirm-dialog {
   max-width: 440px;
@@ -96,9 +97,9 @@
 .confirm-dialog h2 { margin: 0 0 8px; font-size: 1.15rem; }
 .confirm-dialog p { margin: 6px 0; }
 .confirm-summary { font-weight: 600; }
-.confirm-cut { color: #b35c00; font-size: 0.92rem; }
+.confirm-warning { color: #b35c00; font-size: 0.92rem; }
 @media (prefers-color-scheme: dark) {
-  .confirm-cut { color: #ffa94d; }
+  .confirm-warning { color: #ffa94d; }
 }
 .confirm-note { color: var(--text-muted); font-size: 0.88rem; }
 .confirm-actions {

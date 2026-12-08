@@ -7,14 +7,21 @@ const LANCZOS = [
   9.9843695780195716e-6, 1.5056327351493116e-7,
 ];
 
-// log |Γ(x)| (Lanczos, ~15 digits). For x < 0.5 the reflection formula is used, so
-// lnGamma(−0.5) = log |Γ(−0.5)| = log(2√π); see gammaSign for the sign.
-export function lnGamma(x) {
-  if (x < 0.5) return Math.log(Math.PI / Math.abs(Math.sin(Math.PI * x))) - lnGamma(1 - x);
+// The Lanczos sum for x ≥ 0.5, shared by lnGamma and gamma (14c: one implementation):
+// Γ(x) = √(2π) · a · t^(z + ½) · e^(−t), with z = x − 1 and t = z + g + ½.
+function lanczos(x) {
   const z = x - 1;
   let a = LANCZOS[0];
   const t = z + LANCZOS_G + 0.5;
   for (let i = 1; i < LANCZOS.length; i++) a += LANCZOS[i] / (z + i);
+  return { z, t, a };
+}
+
+// log |Γ(x)| (Lanczos, ~15 digits). For x < 0.5 the reflection formula is used, so
+// lnGamma(−0.5) = log |Γ(−0.5)| = log(2√π); see gammaSign for the sign.
+export function lnGamma(x) {
+  if (x < 0.5) return Math.log(Math.PI / Math.abs(Math.sin(Math.PI * x))) - lnGamma(1 - x);
+  const { z, t, a } = lanczos(x);
   return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(a);
 }
 
@@ -43,10 +50,7 @@ export function gamma(x) {
     return Math.PI / (Math.sin(Math.PI * x) * gamma(1 - x));
   }
   if (x > 171.7) return Infinity;
-  const z = x - 1;
-  let a = LANCZOS[0];
-  const t = z + LANCZOS_G + 0.5;
-  for (let i = 1; i < LANCZOS.length; i++) a += LANCZOS[i] / (z + i);
+  const { z, t, a } = lanczos(x);
   // t^(z + ½) overflows from about x = 142 before e^(−t) scales it down, so the power
   // is applied in two halves either side of e^(−t) (11a).
   const half = Math.pow(t, (z + 0.5) / 2);

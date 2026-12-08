@@ -1,9 +1,10 @@
-// A short question in a card, answered with one of a few buttons (D74): first used for
-// deleting a folder that has rows in it ("keep them, or delete them too?").
+// A short question in a card, answered with one of a few buttons (D74): deleting a folder
+// that has rows in it ("keep them, or delete them too?") and opening a shared link ("Open a
+// shared project?", D47; on this card since Phase 14c).
 //
-// The same modal pattern as "Open a shared project?" (D47): a bottom sheet on phones,
-// centred above; focus stays on the buttons and the first one (Cancel) has it first; Escape
-// or a tap on the backdrop answers with the first button's value. All text is set as text.
+// A bottom sheet on phones, centred above; focus stays on the buttons and the first one
+// (Cancel) has it first; Escape or a tap on the backdrop answers with the first button's
+// value. All text is set as text.
 import { h } from './dom.js';
 
 const BUTTON_CLASS = { secondary: 'secondary-btn', primary: 'primary-btn', danger: 'secondary-btn danger-outline-btn' };
@@ -12,7 +13,6 @@ export function createConfirm({ backdrop }) {
   const dialog = backdrop.querySelector('.confirm-dialog');
   const base = backdrop.id;
   dialog.setAttribute('aria-labelledby', `${base}-title`);
-  dialog.setAttribute('aria-describedby', `${base}-text ${base}-note`);
 
   let buttons = [];
   let cancelValue = null;
@@ -30,10 +30,12 @@ export function createConfirm({ backdrop }) {
     resolve(answer);
   }
 
+  // text: the question or summary, in bold. lead: a plain paragraph before it; warning: a
+  // line in orange after it (what opening an over-size link would cut); note: small print.
   // actions: [{ label, value, kind: 'secondary' | 'primary' | 'danger' }], Cancel first.
   // Resolves to the value of the button pressed (the first one's for Escape, the backdrop,
   // or a newer question taking its place).
-  function ask({ title, text, note = '', actions }) {
+  function ask({ title, lead = '', text, warning = '', note = '', actions }) {
     if (resolvePending) {
       const previous = resolvePending;
       resolvePending = null;
@@ -45,10 +47,16 @@ export function createConfirm({ backdrop }) {
     buttons = actions.map(({ label, value, kind = 'secondary' }) => h('button', {
       type: 'button', class: BUTTON_CLASS[kind] || BUTTON_CLASS.secondary, onClick: () => finish(value),
     }, label));
+    const parts = [
+      lead && h('p', { id: `${base}-lead` }, lead),
+      h('p', { class: 'confirm-summary', id: `${base}-text` }, text),
+      warning && h('p', { class: 'confirm-warning', id: `${base}-warning` }, warning),
+      note && h('p', { class: 'confirm-note', id: `${base}-note` }, note),
+    ].filter(Boolean);
+    dialog.setAttribute('aria-describedby', parts.map((p) => p.id).join(' '));
     dialog.replaceChildren(
       h('h2', { id: `${base}-title` }, title),
-      h('p', { class: 'confirm-summary', id: `${base}-text` }, text),
-      h('p', { class: 'confirm-note', id: `${base}-note`, hidden: !note }, note),
+      ...parts,
       h('div', { class: `confirm-actions${buttons.length > 2 ? ' is-many' : ''}` }, ...buttons),
     );
     backdrop.hidden = false;

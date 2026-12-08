@@ -26,7 +26,6 @@ import { decodeShare, openProject, shareValueFromHash, projectSummary } from './
 import { createShareMenu } from './ui/share-menu.js';
 import { showToast } from './ui/toast.js';
 import { createStorageStatus } from './ui/storage-status.js';
-import { createShareConfirm } from './ui/share-confirm.js';
 import { createConfirm } from './ui/confirm.js';
 import { setUpInstall } from './ui/install.js';
 import { setUpOffline } from './ui/offline.js';
@@ -291,7 +290,7 @@ storageStatus = createStorageStatus({ saveProjectFile: () => shareMenu.saveProje
 // A shared link asks before it replaces anything (D47): the project is decoded and
 // checked, then the dialog shows a summary; only Open applies it. Project files the user
 // picks themselves open without asking.
-const shareConfirm = createShareConfirm({ backdrop: $('share-confirm') });
+const shareConfirm = createConfirm({ backdrop: $('share-confirm') });
 let linkSeq = 0;
 
 async function openFromHash() {
@@ -316,7 +315,18 @@ async function openFromHash() {
   }
   if (seq !== linkSeq) return; // a newer link arrived while this one was decoding
   folderConfirm.cancel(); // one question at a time: a folder's delete question is cancelled
-  if (await shareConfirm.ask(projectSummary(checked.state), cutText(checked.cuts)) !== 'open') return;
+  // The summary is counts only, never text from the project; so is what an over-size link
+  // would lose (Phase 12a).
+  const cut = cutText(checked.cuts);
+  const answer = await shareConfirm.ask({
+    title: 'Open a shared project?',
+    lead: 'This link holds graphs and data from someone else. Only open it if you trust where it came from.',
+    text: `It contains ${projectSummary(checked.state)}.`,
+    warning: cut ? `It’s over the size limits, so opening it cuts it down: ${cut}.` : '',
+    note: 'Opening it replaces what’s on screen. You can undo this.',
+    actions: [{ label: 'Cancel', value: 'cancel' }, { label: 'Open', value: 'open', kind: 'primary' }],
+  });
+  if (answer !== 'open') return; // Cancel, Escape, the backdrop, or a newer link
   // Merge with the work as it is now (it may have changed while the dialog was open).
   const r = openProject(store.get(), json);
   if (r.state) applyOpened(r.state, `Opened a shared graph${shiftedNote(r)}`, r);
