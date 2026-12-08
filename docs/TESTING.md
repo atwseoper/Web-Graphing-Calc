@@ -127,9 +127,20 @@ icon's edge (anti-aliasing that varies between runs of one build) is tolerated.
   no long tasks; changing the model of a 7-parameter custom fit of 3,000 points shows
   “Working…”, fades the card and the curve, and ends with the same card as main; the page
   opened from `file://` starts its worker.
+- *14c, clean-ups (D90):* all 81 match main, with the 9 screenshots taken part-way through.
+  13 scenarios are new, for the shared-link dialog moved onto `ui/confirm.js`: the dialog
+  at 390 × 844 and 1280 × 800, with and without the over-size line, also in dark mode;
+  Open; Open over the limits; Cancel; Escape; a tap on the backdrop; the keyboard (Cancel
+  first, Tab and Shift+Tab between the two buttons, focus taken back from elsewhere, Enter
+  on Open); a second link while the dialog is open; a link while a folder's delete question
+  is open; and a damaged link. The dialog's text, its label and where the focus is are
+  compared too; only its description changed (it now includes the last line).
 
 To check by hand after Phase 14c: in Solve's System mode, type a system with no
 solution and six unknowns: the keypad keeps up, the previous answers fade with
 “Working…”, then the new answer appears. In the Data tab, change a custom model of a
 large data set: the card fades with “Working…” and the curve fades on the graph, then
 both update.
+Open a shared link (Share, Copy link, then paste it into a new tab): “Open a shared
+project?” looks and works as before; Cancel, Escape and a tap outside it leave your work
+alone, and Open replaces it with an Undo.
