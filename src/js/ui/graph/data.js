@@ -14,6 +14,11 @@ import {
 } from '../../plot/marks.js';
 import { setHistogram, boxPlot, columnValues } from '../../data/summary.js';
 import { newWorkAccount, withWork } from '../../expr/work.js';
+import { showsWorking } from '../working.js';
+
+// A fit being worked out again in the worker (Phase 14c) is drawn faded once it takes a
+// moment: its previous curve, at this opacity.
+const PENDING_ALPHA = 0.35;
 
 // Fitted curves, traceable like y = f(x) graphs, with 95% confidence bands (shaded)
 // and prediction bands (dashed) when asked for.
@@ -24,19 +29,20 @@ export function drawFits(g) {
     const acct = newWorkAccount();
     const lines = withWork(acct, () => sampleCartesian(result.f, g.vp));
     if (acct.exceeded) continue;
-    if (fit.bands !== 'none' && result.meanVar && Number.isFinite(result.q)) withWork(acct, () => drawBands(g, fit, result));
-    drawLines(g.ctx, lines, fit.color, 2.5);
+    const fade = showsWorking(result.pending) ? PENDING_ALPHA : 1;
+    if (fit.bands !== 'none' && result.meanVar && Number.isFinite(result.q)) withWork(acct, () => drawBands(g, fit, result, fade));
+    drawLines(g.ctx, lines, fit.color, 2.5, fade < 1 ? { alpha: fade } : undefined);
     g.curves.push({ rowId: `fit:${fit.id}`, kind: 'cartesian', color: fit.color, lines, result: { kind: 'cartesian', f: result.f } });
   }
 }
 
-function drawBands(g, fit, r) {
+function drawBands(g, fit, r, fade = 1) {
   const {
     xs, cLo, cHi, pred, pLo, pHi,
   } = bandEdges(g.vp, fit.bands, r);
-  fillBand(g.ctx, xs, cLo, cHi, fit.color, 0.16);
+  fillBand(g.ctx, xs, cLo, cHi, fit.color, 0.16 * fade);
   if (pred) {
-    drawLines(g.ctx, [...finiteRuns(xs, pLo), ...finiteRuns(xs, pHi)], fit.color, 1.5, { dash: [6, 5], alpha: 0.7 });
+    drawLines(g.ctx, [...finiteRuns(xs, pLo), ...finiteRuns(xs, pHi)], fit.color, 1.5, { dash: [6, 5], alpha: 0.7 * fade });
   }
 }
 

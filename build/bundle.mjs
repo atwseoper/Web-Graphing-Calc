@@ -13,6 +13,15 @@
 // ("export ... from"), bare/package specifiers, dynamic import(), import cycles.
 // Exported bindings are snapshotted at module end, so do not reassign an
 // exported `let` after the module has loaded.
+//
+// Each module becomes a function that is run the first time it is imported (Phase 14c),
+// in the same order as ES modules would run. That lets one script hold two programs:
+// with { workerEntry }, the script runs the worker entry when it is loaded in a Web
+// Worker and the main entry otherwise, and only the modules the running entry imports are
+// evaluated (a worker never runs the page's DOM code). With { sourceModule }, that
+// module is replaced by one exporting appSource(): the script's own text, ready to run,
+// so the page can start a worker from a blob of itself instead of a second copy of the
+// code (the page stays one file).
 
 import { readFileSync } from 'node:fs';
 import { dirname, resolve, relative } from 'node:path';
@@ -37,7 +46,8 @@ function parseSpecList(braced) {
     });
 }
 
-export function bundle(entryPath, { root = dirname(entryPath) } = {}) {
+export function bundle(entryPath, { root = dirname(entryPath), workerEntry = null, sourceModule = null } = {}) {
+  const sourcePath = sourceModule ? resolve(sourceModule) : null;
   const modules = new Map(); // absPath -> { id, code }
   const visiting = new Set();
   const order = [];
@@ -55,6 +65,10 @@ export function bundle(entryPath, { root = dirname(entryPath) } = {}) {
       throw new Error(`Cannot read module ${relative(root, absPath)}${from ? ` (imported from ${relative(root, from)})` : ''}`);
     }
     const rel = relative(root, absPath);
+    if (absPath === sourcePath) {
+      src = '// Replaced by the bundler: the bundled script itself, to start a worker from.\n'
+        + 'export function appSource() {\n  return `(${__app.toString()})();\\n`;\n}\n';
+    }
     if (EXPORT_DEFAULT_RE.test(src)) throw new Error(`${rel}: default exports are not supported`);
     if (EXPORT_STAR_RE.test(src)) throw new Error(`${rel}: "export *" is not supported`);
     if (/\bimport\s*\(/.test(src)) throw new Error(`${rel}: dynamic import() is not supported`);
@@ -70,10 +84,10 @@ export function bundle(entryPath, { root = dirname(entryPath) } = {}) {
       if (braced) {
         const parts = parseSpecList(braced).map(({ imported, local }) =>
           imported === local ? local : `${imported}: ${local}`);
-        return `const { ${parts.join(', ')} } = ${dep.id};`;
+        return `const { ${parts.join(', ')} } = __req('${dep.id}');`;
       }
-      if (ns) return `const ${ns} = ${dep.id};`;
-      return `/* side-effect import ${spec} */`;
+      if (ns) return `const ${ns} = __req('${dep.id}');`;
+      return `__req('${dep.id}'); // side-effect import ${spec}`;
     });
 
     // Exports
@@ -97,7 +111,7 @@ export function bundle(entryPath, { root = dirname(entryPath) } = {}) {
     const ret = exported.map((e) => (e.exported === e.local ? e.local : `${e.exported}: ${e.local}`));
     const wrapped =
       `// ---- ${rel} ----\n` +
-      `const ${id} = (() => {\n${code.trimEnd()}\nreturn Object.freeze({ ${ret.join(', ')} });\n})();\n`;
+      `__defs.${id} = () => {\n${code.trimEnd()}\nreturn Object.freeze({ ${ret.join(', ')} });\n};\n`;
     const mod = { id, code: wrapped, deps };
     visiting.delete(absPath);
     modules.set(absPath, mod);
@@ -105,6 +119,15 @@ export function bundle(entryPath, { root = dirname(entryPath) } = {}) {
     return mod;
   }
 
-  load(resolve(entryPath), null);
-  return `(() => {\n"use strict";\n${order.map((m) => m.code).join('\n')}})();\n`;
+  const main = load(resolve(entryPath), null);
+  const worker = workerEntry ? load(resolve(workerEntry), null) : null;
+  // A dedicated worker has importScripts and no document.
+  const start = worker
+    ? `__req(typeof document === 'undefined' && typeof importScripts === 'function' ? '${worker.id}' : '${main.id}');`
+    : `__req('${main.id}');`;
+  return `(function __app() {\n"use strict";\n`
+    + 'const __defs = Object.create(null);\n'
+    + 'const __mods = Object.create(null);\n'
+    + 'function __req(id) {\n  let m = __mods[id];\n  if (!m) { m = __defs[id](); __mods[id] = m; }\n  return m;\n}\n'
+    + `${order.map((m) => m.code).join('\n')}\n${start}\n})();\n`;
 }

@@ -172,93 +172,122 @@ export function fitNonlinear(model, x, y, sig, options = {}) {
     return { q, rss, iterations: iter, converged };
   }
 
-  // ---- starting values ------------------------------------------------------------------------
-  const typed = typedStarts(model, fit);
-  const primary = options.primary || primaryStart(model, fit, x, y, options.angle);
-  // Other starts around the first: built-in models have good guesses, so stay close
-  // (within a factor of about 3); custom models get a wide spread (factors up to 100 and
-  // sign changes), half of them keeping any values the user typed.
-  const starts = [primary];
-  const rand = lcg(12345);
-  const preset = fit.model !== 'custom';
-  const extra = preset ? 4 : 24;
-  for (let s = 0; s < extra; s++) {
-    const keepTyped = !preset && s % 2 === 0 && typed.some((v) => v !== null);
-    starts.push(primary.map((v, k) => {
-      if (keepTyped && typed[k] !== null) return v;
-      const scale = 10 ** ((rand() * 2 - 1) * (preset ? 0.5 : 2));
-      const sign = !preset && rand() < 0.25 ? -1 : 1;
-      return (v === 0 ? 0.1 : v) * scale * sign;
-    }));
-  }
-
-  // Run from the primary start, then the others (cheapest first) while time allows.
-  const r0 = new Float64Array(n);
-  const ranked = starts.map((s, i) => ({ s, i, rss: residuals(s, r0) }))
-    .filter((c) => Number.isFinite(c.rss))
-    .sort((a, b) => (a.i === 0 ? -1 : b.i === 0 ? 1 : a.rss - b.rss));
-  if (!ranked.length) {
-    return fail('The model can\'t be evaluated at every point with these starting values. Try other starting values (in Details), or check the model');
-  }
+  // A solution found earlier, in the worker (Phase 14c): { q, converged, iterations,
+  // tried }. Only the covariance at it is worked out again, which gives exactly the result
+  // the search gave, without searching.
+  const known = options.solution;
   let best = null;
   let tried = 0;
-  let agree = 0;
   let totalIter = 0;
-  for (const c of ranked) {
-    if (tried > 0 && now() > deadline) break;
-    const res = lm(c.s, MAX_ITER);
-    tried++;
-    if (!res) continue;
-    totalIter += res.iterations;
-    if (best && res.converged && Math.abs(res.rss - best.rss) <= 1e-9 * best.rss) agree++;
-    if (!best || res.rss < best.rss * (1 - 1e-12) || (!best.converged && res.converged && res.rss <= best.rss * (1 + 1e-9))) best = res;
-    // Enough: three starts of a built-in model, or several starts of a custom model
-    // that keep finding the same minimum.
-    if (best.converged && ((preset && tried >= 3) || agree >= 3)) break;
+  if (known) {
+    best = { q: known.q, converged: known.converged };
+    tried = known.tried;
+    totalIter = known.iterations;
+  } else {
+    const found = search();
+    if (found.error) return found;
+    ({ best, tried, totalIter } = found);
   }
-  if (!best) return fail('The fit could not get started. Try other starting values (in Details)');
 
   // ---- covariance at the solution ------------------------------------------------------------
-  const q = best.q;
-  const r = new Float64Array(n);
-  const rss = residuals(q, r);
-  const J = Array.from({ length: p }, () => new Float64Array(n));
-  if (!jacobian(q, J, r)) return fail('The model can\'t be differentiated at the fitted values');
-  const cov = leastSquares(J, r);
-  if (!cov.cov) {
-    const names = (cov.dependent || []).map((k) => model.params[k]);
-    return fail(`The data can't tell all the parameters apart${names.length ? ` (${names.join(', ')})` : ''}. Check the model, or try other starting values`);
-  }
-  const values = Array.from(q);
-  const notes = [];
-  if (!best.converged) {
-    notes.push(`The fit stopped after ${best.iterations} iterations without fully converging, so it may not be the best fit. Try other starting values (in Details).`);
-  }
-  const fx = (t) => evalAt(values, t);
-  const g = new Float64Array(p);
-  const gradVar = (t, factor) => {
-    setParams(values);
-    frame[0] = t;
-    if (model.grads) {
-      for (let k = 0; k < p; k++) g[k] = model.grads[k](frame);
-    } else {
-      const f0 = model.f(frame);
-      for (let k = 0; k < p; k++) {
-        const hk = 1.5e-8 * Math.max(Math.abs(values[k]), 1e-4);
-        frame[k + 1] = values[k] + hk;
-        g[k] = (model.f(frame) - f0) / hk;
-        frame[k + 1] = values[k];
-      }
+  return finish(best, tried, totalIter);
+
+  // ---- the search: Levenberg–Marquardt from several starts --------------------------------
+  function search() {
+    const typed = typedStarts(model, fit);
+    const primary = options.primary || primaryStart(model, fit, x, y, options.angle);
+    // Other starts around the first: built-in models have good guesses, so stay close
+    // (within a factor of about 3); custom models get a wide spread (factors up to 100 and
+    // sign changes), half of them keeping any values the user typed.
+    const starts = [primary];
+    const rand = lcg(12345);
+    const preset = fit.model !== 'custom';
+    const extra = preset ? 4 : 24;
+    for (let s = 0; s < extra; s++) {
+      const keepTyped = !preset && s % 2 === 0 && typed.some((v) => v !== null);
+      starts.push(primary.map((v, k) => {
+        if (keepTyped && typed[k] !== null) return v;
+        const scale = 10 ** ((rand() * 2 - 1) * (preset ? 0.5 : 2));
+        const sign = !preset && rand() < 0.25 ? -1 : 1;
+        return (v === 0 ? 0.1 : v) * scale * sign;
+      }));
     }
-    let s = 0;
-    for (let i = 0; i < p; i++) for (let j = 0; j < p; j++) s += g[i] * cov.cov[i][j] * g[j];
-    return s * factor;
-  };
-  return {
-    method: `Levenberg–Marquardt${model.numericJacobian ? ' (numerical derivatives)' : ''}${tried > 1 ? `, best of ${tried} starts` : ''}`,
-    values, covUnscaled: cov.cov, rss, converged: best.converged, iterations: totalIter,
-    yhat: x.map(fx), f: fx, gradVar, notes,
-  };
+
+    // Run from the primary start, then the others (cheapest first) while time allows.
+    const r0 = new Float64Array(n);
+    const ranked = starts.map((s, i) => ({ s, i, rss: residuals(s, r0) }))
+      .filter((c) => Number.isFinite(c.rss))
+      .sort((a, b) => (a.i === 0 ? -1 : b.i === 0 ? 1 : a.rss - b.rss));
+    if (!ranked.length) {
+      return fail('The model can\'t be evaluated at every point with these starting values. Try other starting values (in Details), or check the model');
+    }
+    let best = null;
+    let tried = 0;
+    let agree = 0;
+    let totalIter = 0;
+    for (const c of ranked) {
+      if (tried > 0 && now() > deadline) break;
+      const res = lm(c.s, MAX_ITER);
+      tried++;
+      if (!res) continue;
+      totalIter += res.iterations;
+      if (best && res.converged && Math.abs(res.rss - best.rss) <= 1e-9 * best.rss) agree++;
+      if (!best || res.rss < best.rss * (1 - 1e-12) || (!best.converged && res.converged && res.rss <= best.rss * (1 + 1e-9))) best = res;
+      // Enough: three starts of a built-in model, or several starts of a custom model
+      // that keep finding the same minimum.
+      if (best.converged && ((preset && tried >= 3) || agree >= 3)) break;
+    }
+    if (!best) return fail('The fit could not get started. Try other starting values (in Details)');
+    return { best, tried, totalIter };
+  }
+
+  function finish(best, tried, totalIter) {
+    const q = best.q;
+    const r = new Float64Array(n);
+    const rss = residuals(q, r);
+    const J = Array.from({ length: p }, () => new Float64Array(n));
+    if (!jacobian(q, J, r)) return fail('The model can\'t be differentiated at the fitted values');
+    const cov = leastSquares(J, r);
+    if (!cov.cov) {
+      const names = (cov.dependent || []).map((k) => model.params[k]);
+      return fail(`The data can't tell all the parameters apart${names.length ? ` (${names.join(', ')})` : ''}. Check the model, or try other starting values`);
+    }
+    const values = Array.from(q);
+    const notes = [];
+    if (!best.converged) {
+      notes.push(`The fit stopped after ${best.iterations} iterations without fully converging, so it may not be the best fit. Try other starting values (in Details).`);
+    }
+    const fx = (t) => evalAt(values, t);
+    const g = new Float64Array(p);
+    const gradVar = (t, factor) => {
+      setParams(values);
+      frame[0] = t;
+      if (model.grads) {
+        for (let k = 0; k < p; k++) g[k] = model.grads[k](frame);
+      } else {
+        const f0 = model.f(frame);
+        for (let k = 0; k < p; k++) {
+          const hk = 1.5e-8 * Math.max(Math.abs(values[k]), 1e-4);
+          frame[k + 1] = values[k] + hk;
+          g[k] = (model.f(frame) - f0) / hk;
+          frame[k + 1] = values[k];
+        }
+      }
+      let s = 0;
+      for (let i = 0; i < p; i++) for (let j = 0; j < p; j++) s += g[i] * cov.cov[i][j] * g[j];
+      return s * factor;
+    };
+    return {
+      method: `Levenberg–Marquardt${model.numericJacobian ? ' (numerical derivatives)' : ''}${tried > 1 ? `, best of ${tried} starts` : ''}`,
+      values, covUnscaled: cov.cov, rss, converged: best.converged, iterations: totalIter,
+      yhat: x.map(fx), f: fx, gradVar, notes,
+      // What finishing again needs (options.solution): plain numbers, so it can be sent
+      // from the worker.
+      solution: {
+        q: Array.from(q), converged: best.converged, iterations: totalIter, tried,
+      },
+    };
+  }
 }
 
 // Starting values the user typed (null where left blank or unreadable).
