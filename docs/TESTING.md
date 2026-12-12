@@ -173,3 +173,21 @@ row, a 150 px mouse drag over a second and 6 wheel steps, with the CPU slowed 4�
   `file://` the drawing worker starts and the pictures appear. With the worker's answers
   held back for 0.9 s, typing into a busy row fades its picture and shows “Working…” under
   it, and the other rows stay as they are.
+- *16b, timings (D93):* the measure above, on main (two runs) and after Phase 16 (three
+  runs), for `sin(x^2 + y^2) = sin(xy) + 0.1`, `sin(xy) = cos(x + y) + 0.1`,
+  `sin(xy) > cos(x + y) + 0.1` and `y = sum(sin(k x)/k, k, 1, [1...50]) + 0.1`, typing
+  `234567` at the end. At 390 × 844 typing, panning and zooming give no long tasks (main:
+  2–16 per action, up to 342 ms). At 1280 × 800 there is at most an odd one of 52–71 ms
+  (main: 6–18, up to 447 ms). `y = sin(x) + 0.1` and `x^2 + y^2 = 9.1` are timed as a
+  reference: none on either, apart from the circle's odd 60–70 ms task on main.
+- *Not checked yet:* a real phone (the timings above are headless Chrome with the CPU
+  slowed 4×).
+
+To check by hand after Phase 16, on a phone: type into `sin(x^2 + y^2) = sin(xy)`,
+`sin(xy) > cos(x + y)` and `y = sum(sin(k x)/k, k, 1, [1...50])`: the keypad keeps up
+and each picture catches up a moment later; on a slow phone it fades with “Working…”
+under its row until it does, and the other rows stay as they are. Pan and pinch: the
+pictures move and stretch with your fingers (edges brought into view are blank for a
+moment) and sharpen once you let go. Drag a point whose slider a busy row uses: the row
+follows a moment behind. Tap an implicit curve and a family's curve: the trace works as
+before. Save image: the PNG looks as before.
