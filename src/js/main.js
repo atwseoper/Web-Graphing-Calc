@@ -108,8 +108,12 @@ const pointDrag = createPointDrag({
 });
 const secantPlayer = createSecantPlayer(); // secant → tangent play button (Phase 6b)
 const cobwebPlayer = createCobwebPlayer(); // cobweb diagram play button (Phase 9b)
+// Implicit curves, inequalities' regions and families are sampled in a second worker
+// (Phase 16, D91), so a long fit or solve never holds up the graph. Its jobs are never
+// abandoned: a picture a moment old is better than none (ui/worker-client.js).
+const drawWorker = createWorkerClient({ abandon: false });
 const graph = createGraphView({
-  canvas: $('graph-canvas'), store, getAnalysis, getFits, pointDrag, secantPlayer, cobwebPlayer,
+  canvas: $('graph-canvas'), store, getAnalysis, getFits, pointDrag, secantPlayer, cobwebPlayer, drawWorker,
 });
 $('btn-zoom-in').addEventListener('click', () => graph.zoomBy(1.5));
 $('btn-zoom-out').addEventListener('click', () => graph.zoomBy(1 / 1.5));
@@ -179,8 +183,10 @@ function showOnGraph(result) {
 }
 
 graph.onViewChange(debounce(() => exprList.refresh(), 250));
-// A row that ran out of Σ/Π work while being drawn says so under it (Phase 12a).
+// A row that ran out of Σ/Π work while being drawn says so under it (Phase 12a), and one
+// whose picture is taking a moment says "Working…" (Phase 16).
 graph.onWorkWarnings(() => exprList.refresh());
+graph.onDrawingChange(() => exprList.refresh());
 // Short graph area (sheet pulled up): zoom buttons in a row so they clear the top ones.
 new ResizeObserver(([entry]) => {
   $('graph').classList.toggle('is-short', entry.contentRect.height < 330);

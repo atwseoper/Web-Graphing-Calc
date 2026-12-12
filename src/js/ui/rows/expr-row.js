@@ -92,6 +92,8 @@ export function createExprRowEls(list, row) {
   const status = h('div', { class: 'expr-status', 'aria-live': 'polite' });
   // Warnings (lists of different lengths, a position outside a list, curves left out).
   const warn = h('div', { class: 'expr-status is-warning', hidden: true });
+  // The row's picture is being worked out in the drawing worker (Phase 16, D91).
+  const working = h('p', { class: 'working-note', 'aria-live': 'polite', hidden: true }, 'Working…');
   // A list's elements (Phase 9a): the first and last few, and all of them on request.
   const listSummary = h('div', { class: 'list-summary' });
   const listCount = h('span', { class: 'an-label' });
@@ -248,12 +250,12 @@ export function createExprRowEls(list, row) {
 
   const li = h('li', { class: 'expr-row', dataset: { id: String(id) } },
     h('div', { class: 'row-left', 'data-drag': '', title: 'Tap to show or hide · hold and drag to move' }, swatch, num),
-    h('div', { class: 'expr-main' }, input, count, pretty, status, listBox, warn, missing, slider, seqBox, domain, ode, table),
+    h('div', { class: 'expr-main' }, input, count, pretty, status, listBox, warn, working, missing, slider, seqBox, domain, ode, table),
     h('div', { class: 'row-actions' }, panel.analysisBtn, tableBtn, delBtn),
     panel.analysisPanel,
   );
   return {
-    kind: 'expr', li, input, count, swatch, num, status, warn, listBox, listSummary, listCount, listMore, listAll, listKey: '',
+    kind: 'expr', li, input, count, swatch, num, status, warn, working, listBox, listSummary, listCount, listMore, listAll, listKey: '',
     seqBox, seqBtn, cobwebBtn, cobwebN, cobwebPlay, cobwebOpts, cobwebErr, domain, domMinInput, domMaxInput, domVar1, domError,
     table, tStart, tStep, tHeadA, tHeadB, tBody, tableErr, tableBtn,
     missing, missingKey: '', slider, range, sMin, sMax, sStep, playBtn, sliderName: null, pretty, prettyKey: null,
@@ -350,6 +352,7 @@ export function renderExprRow(list, e, row, r, index, analysis) {
   const warning = [...new Set(warnings.filter(Boolean))].join('. ');
   setText(e.warn, warning);
   setHidden(e.warn, !warning);
+  setHidden(e.working, !(plottable && !row.hidden && graph && graph.isDrawing && graph.isDrawing(row.id)));
 }
 
 // Sequences (Phase 9b): the "Plot as sequence" toggle on y = f(x) and one-variable
