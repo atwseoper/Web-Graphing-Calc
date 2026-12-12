@@ -14,11 +14,10 @@ import {
 } from '../../plot/marks.js';
 import { setHistogram, boxPlot, columnValues } from '../../data/summary.js';
 import { newWorkAccount, withWork } from '../../expr/work.js';
-import { showsWorking } from '../working.js';
+import { showsWorking, PENDING_ALPHA } from '../working.js';
 
 // A fit being worked out again in the worker (Phase 14c) is drawn faded once it takes a
-// moment: its previous curve, at this opacity.
-const PENDING_ALPHA = 0.35;
+// moment: its previous curve, at PENDING_ALPHA.
 
 // Fitted curves, traceable like y = f(x) graphs, with 95% confidence bands (shaded)
 // and prediction bands (dashed) when asked for.

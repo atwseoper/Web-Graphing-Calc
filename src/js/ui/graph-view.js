@@ -20,6 +20,13 @@
 // Everything drawn for one row in one frame is one round of Σ/Π work (Phase 12a,
 // expr/work.js): a row that runs out is not drawn at all, rather than half drawn, and
 // workWarning(rowId) says why, for the list.
+//
+// Implicit curves, inequalities that aren't solved for y or x, and families take long to
+// sample, so they are sampled and painted in the drawing worker (Phase 16, D91,
+// ui/graph/pictures.js): each frame places the last image that arrived, moved and
+// stretched to the view while panning or zooming, and faded with "Working…" under the row
+// (isDrawing) once it has been out of date for a moment. Typing and gestures never wait
+// for them. Exported images, and pages with no worker, sample them here as before.
 import {
   createViewport, zoomAt, homeViewport, resizeViewport, setAxes, worldBounds,
 } from '../plot/viewport.js';
@@ -32,9 +39,14 @@ import { fitViewport, withRange, boundsViewport } from '../plot/frame.js';
 import { isPlottable, isFunctionOfX } from '../expr/panel.js';
 import { newWorkAccount, withWork, workMessage } from '../expr/work.js';
 import {
-  sampleRow, drawFamily, drawListPoints, drawStems, drawSequenceDots, drawCobweb, drawInequality,
+  sampleRow, familyCurves, drawListPoints, drawStems, drawSequenceDots, drawCobweb, drawInequality,
   drawSlopeField, drawSweep,
 } from './graph/rows.js';
+import {
+  isBusy, paintPicture, CELL, MOVING_CELL,
+} from '../plot/picture.js';
+import { createPictures } from './graph/pictures.js';
+import { PENDING_ALPHA } from './working.js';
 import { drawFits, drawData } from './graph/data.js';
 import {
   drawShading, drawOverlays, drawPointsOfInterest, drawSelectedPoi, drawTrace, computePois, othersFor,
@@ -43,6 +55,7 @@ import { installPointer } from './graph/pointer.js';
 
 export function createGraphView({
   canvas, store, getAnalysis, getFits = () => [], pointDrag = null, secantPlayer = null, cobwebPlayer = null,
+  drawWorker = null,
 }) {
   // The view's state, shared with the drawing layers and the pointer handling.
   const g = {
@@ -64,9 +77,19 @@ export function createGraphView({
     armed: null, // a function the next tap on the graph calls instead of its usual job
     ranOut: new Set(), // ids of rows that ran out of Σ/Π work, so weren't drawn
     poiCache: { analysis: null, map: new Map() },
-    memoCache: new WeakMap(),
     requestDraw, setViewport, select, armTap,
   };
+  // Implicit curves, inequalities' regions and families are sampled in the drawing worker
+  // (Phase 16, D91): their last pictures are drawn meanwhile, moved with the view, and
+  // faded with "Working…" under the row once they have been out of date for a moment.
+  // With no worker, they are sampled here, as before.
+  const pictures = createPictures({
+    client: drawWorker || { run() {}, cancel() {}, onPage: () => true },
+    onChange: () => requestDraw(),
+  });
+  const onPage = () => !drawWorker || drawWorker.onPage();
+  let drawing = new Set(); // rows saying "Working…"
+  const drawingListeners = new Set();
   let raf = 0;
   let pendingFrame = null; // [x0, x1] to show once the canvas has a size
   // Rows that ran out of Σ/Π work in the last frame drawn on screen (Phase 12a): what to
@@ -182,7 +205,7 @@ export function createGraphView({
     const visible = [];
     state.rows.forEach((row, i) => {
       const r = analysis.rows[i];
-      if (!row.hidden && isPlottable(r)) visible.push({ row, r });
+      if (!row.hidden && isPlottable(r)) visible.push({ row, r, i });
     });
 
     // One round of Σ/Π work per row (Phase 12a). The curves are worked out first, so a
@@ -195,21 +218,62 @@ export function createGraphView({
     };
     const within = (id, fn) => withWork(accountOf(id), fn);
     const spent = (id) => accountOf(id).exceeded;
+
+    // Rows drawn from pictures (Phase 16): what there is to draw of each now, and its
+    // round of Σ/Π work. Exported images are worked out here, so they are never stale.
+    const cell = g.interacting ? MOVING_CELL : CELL;
+    const frame = {
+      state,
+      analysis,
+      angleFactor,
+      dpr,
+      pw: g.renderScale ? 0 : canvas.width,
+      ph: g.renderScale ? 0 : canvas.height,
+      interacting: g.interacting,
+      sync: g.renderScale !== 0 || onPage(),
+      keep: g.renderScale === 0,
+    };
+    const pics = new Map(); // row id -> pictures.get's answer (null: none yet)
+    for (const { row, r, i } of visible) {
+      if (!isBusy(r)) continue;
+      const got = pictures.get(row, r, i, vp, cell, frame);
+      pics.set(row.id, got);
+      if (got) work.set(row.id, { left: 0, exceeded: !!got.work.exceeded, tooMany: !!got.work.tooMany });
+    }
+    // A picture: the worker's image placed in this view, or painted here.
+    const paint = (row, got) => {
+      const alpha = got.fade ? PENDING_ALPHA : 1;
+      if (got.bitmap) {
+        const { map } = got;
+        ctx.save();
+        ctx.setTransform(map.ax, 0, 0, map.ay, map.bx * dpr, map.by * dpr);
+        if (alpha < 1) ctx.globalAlpha = alpha;
+        ctx.drawImage(got.bitmap, 0, 0);
+        ctx.restore();
+        return;
+      }
+      const pic = got.picture();
+      if (pic) paintPicture(ctx, vp, pic, row.color, alpha);
+    };
+
     const sampled = new Map(); // row id -> lines (a family: lines per member)
     for (const { row, r } of visible) {
-      if (r.kind === 'inequality' || r.kind === 'slope' || r.kind === 'points') continue;
-      const lines = within(row.id, () => (r.kind === 'family' ? r.members.map((m) => sampleRow(g, m, angleFactor)) : sampleRow(g, r, angleFactor)));
+      if (r.kind === 'inequality' || r.kind === 'slope' || r.kind === 'points' || pics.has(row.id)) continue;
+      const lines = within(row.id, () => sampleRow(g, r, angleFactor));
       sampled.set(row.id, spent(row.id) ? null : lines);
     }
 
     // Shaded integrals and polar areas go underneath the curves.
     for (const { row, r } of visible) {
-      if (row.showAnalysis && !spent(row.id)) within(row.id, () => drawShading(g, row, r, analysis, angleFactor));
+      if (row.showAnalysis && !pics.has(row.id) && !spent(row.id)) within(row.id, () => drawShading(g, row, r, analysis, angleFactor));
     }
 
     // Shaded inequalities and slope fields go under the curves too.
     for (const { row, r } of visible) {
-      if (r.kind === 'inequality') within(row.id, () => drawInequality(g, row, r));
+      if (pics.has(row.id)) {
+        const got = pics.get(row.id);
+        if (got && !got.work.exceeded && r.kind === 'inequality') paint(row, got);
+      } else if (r.kind === 'inequality') within(row.id, () => drawInequality(g, row, r));
       else if (r.kind === 'slope') within(row.id, () => drawSlopeField(g, row, r));
     }
 
@@ -218,6 +282,36 @@ export function createGraphView({
     const { curves } = g;
     const handles = [];
     for (const { row, r } of visible) {
+      if (pics.has(row.id)) {
+        // An implicit curve or a family, from its picture (an inequality's region was
+        // drawn above). A picture of the row as it was before an edit is drawn, but can't
+        // be traced: its curves aren't the row's any more.
+        const got = pics.get(row.id);
+        if (!got || got.work.exceeded || r.kind === 'inequality') continue;
+        if (got.sameKey) {
+          const linesOf = (k) => {
+            const pic = got.picture();
+            if (!pic) return [];
+            return pic.kind === 'family' ? pic.members[k] || [] : pic.lines || [];
+          };
+          if (r.kind === 'family') familyCurves(g, row, r, linesOf);
+          else {
+            let lines = null;
+            curves.push({
+              rowId: row.id,
+              kind: r.kind,
+              color: row.color,
+              get lines() {
+                if (!lines) lines = linesOf(0);
+                return lines;
+              },
+              result: r,
+            });
+          }
+        }
+        paint(row, got);
+        continue;
+      }
       if (r.kind === 'inequality' || r.kind === 'slope') continue;
       if (r.kind === 'points') {
         drawListPoints(g, row, r);
@@ -225,10 +319,6 @@ export function createGraphView({
       }
       const lines = sampled.get(row.id);
       if (!lines) continue; // ran out of Σ/Π work: not drawn (the list says why)
-      if (r.kind === 'family') {
-        drawFamily(g, row, r, lines);
-        continue;
-      }
       curves.push({ rowId: row.id, kind: r.kind, color: row.color, lines, result: r });
       if (r.kind === 'point') {
         if (!lines.length) continue;
@@ -270,7 +360,27 @@ export function createGraphView({
     }
     drawTrace(g, analysis); // one point: bounded by the work budget of each Σ on its own
     drawSelectedPoi(g);
-    if (g.renderScale === 0) noteWork(visible, work);
+    if (g.renderScale === 0) {
+      noteWork(visible, work);
+      // Rows not drawn from pictures now stop asking for them; pictures of rows that are
+      // hidden or in error for the moment are kept for when they come back.
+      const keep = new Set();
+      state.rows.forEach((row, i) => {
+        const r = analysis.rows[i];
+        if (row.hidden || !isPlottable(r)) keep.add(row.id);
+      });
+      pictures.endFrame(new Set(pics.keys()), keep);
+      noteDrawing();
+    }
+  }
+
+  // Rows whose pictures have been out of date for a moment say "Working…" (D84); the list
+  // hears when that changes.
+  function noteDrawing() {
+    const next = pictures.working(g.interacting);
+    const same = next.size === drawing.size && [...next].every((id) => drawing.has(id));
+    drawing = next;
+    if (!same) for (const fn of drawingListeners) fn();
   }
 
   // The rows that ran out of Σ/Π work in the last frame drawn on screen, or had a Σ over
@@ -447,5 +557,7 @@ export function createGraphView({
     isCoarse: () => coarse.matches,
     workWarning: (rowId) => workWarnings.get(rowId) || '',
     onWorkWarnings: (fn) => workListeners.add(fn),
+    isDrawing: (rowId) => drawing.has(rowId),
+    onDrawingChange: (fn) => drawingListeners.add(fn),
   };
 }

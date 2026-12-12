@@ -144,3 +144,32 @@ both update.
 Open a shared link (Share, Copy link, then paste it into a new tab): “Open a shared
 project?” looks and works as before; Cancel, Escape and a tap outside it leave your work
 alone, and Open replaces it with an Undo.
+
+### Phase 16 (D91), in headless Chrome against main
+
+Phase 16 changes how busy rows are drawn, not what is drawn, so it is compared with main
+the same way as Phase 14, with one allowance: an implicit curve, an inequality's region or a
+family is now painted by the drawing worker and placed on the graph as an image, which can
+differ from painting it on the graph by a rounding step at antialiased edges. Screenshots
+taken once drawing has settled may therefore differ by at most 4/255 in a colour channel
+(the most is where a family's curves cross); anything more is a difference. The panel's
+text and the saved state must match exactly, and the exported PNG byte for byte (it is
+painted on the page). Long tasks are timed as in D90: 6 keys typed at 6 a second into the
+row, a 150 px mouse drag over a second and 6 wheel steps, with the CPU slowed 4× through
+`Emulation.setCPUThrottlingRate`, at 390 × 844 and 1280 × 800.
+
+- *16a, the drawing worker (D92):* all 56 scenarios match main within that allowance, with
+  identical text, saved state and PNG. They are: implicit curves, regions (one, two and
+  general comparisons, dashed and solid edges) and families (lines, stems, polar,
+  parametric, Σ) at 390 × 844 and 1280 × 800, also in dark mode; log axes; degrees;
+  definitions (a function of x and y, a variable); a sequence's starting value used by a
+  family; data-set columns; lists counted from 0; rows over their Σ/Π budget (the warning
+  under the row); a hidden busy row; typing into a busy row and into an unrelated row;
+  changing a definition two busy rows use; a busy row turned into y = …, and cleared;
+  undo; a pan and a wheel zoom at both sizes; a double click; dragging a point whose slider
+  two busy rows use, at both sizes; tracing an implicit curve and a family member; hiding
+  and showing a busy row; zoom to fit; a resize; the exported PNG at both sizes; and every
+  example at both sizes. With `Worker` removed the page matches main pixel for pixel; from
+  `file://` the drawing worker starts and the pictures appear. With the worker's answers
+  held back for 0.9 s, typing into a busy row fades its picture and shows “Working…” under
+  it, and the other rows stay as they are.

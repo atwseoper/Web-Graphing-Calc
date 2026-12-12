@@ -1,75 +1,57 @@
 // Drawing layer for the rows of the Graph tab (moved out of ui/graph-view.js in Phase
-// 14b): sampling each kind of row, families and lists of points (Phase 9a), stems of
-// discrete distributions (7b), sequences and cobwebs (9b), inequalities and slope fields
-// (D41–D43), and the θ / t sweep (D40). Each function takes the graph view's shared state
-// g (see ui/graph-view.js) and draws onto g.ctx; anything drawn that can be tapped is
-// added to g.curves.
+// 14b): sampling each kind of row, families' curves and lists of points (Phase 9a), stems
+// of discrete distributions (7b), sequences and cobwebs (9b), inequalities solved for y
+// or x and slope fields (D41–D43), and the θ / t sweep (D40). Implicit curves, the other
+// inequalities and families are drawn from pictures made in the drawing worker (Phase 16,
+// plot/picture.js, ui/graph/pictures.js). Each function takes the graph view's shared
+// state g (see ui/graph-view.js) and draws onto g.ctx; anything drawn that can be tapped
+// is added to g.curves.
 import {
   toScreen, axisX, axisY, fromAxisX, axisRange, pxPerUnitX, pxPerUnitY, slopeInAxes,
 } from '../../plot/viewport.js';
-import {
-  sampleCartesian, sampleCartesianX, sampleParametric, samplePolar,
-} from '../../plot/sample.js';
+import { sampleCartesian, sampleCartesianX, sampleParametric, samplePolar } from '../../plot/sample.js';
 import {
   drawLines, drawPoi, drawMarker, drawScatter,
 } from '../../plot/render.js';
+import { FILL_EDGE, familyShade } from '../../plot/marks.js';
 import {
-  FILL_EDGE, baselineY, stemPoints, familyShade,
-} from '../../plot/marks.js';
-import { contour, regionRects } from '../../plot/implicit.js';
+  sampleResult, paintStems, CELL, MOVING_CELL, REGION_ALPHA, STRICT_DASH,
+} from '../../plot/picture.js';
 import { solutionThrough } from '../../numerics/ode.js';
 import { cobwebPath, cobwebSteps } from '../../numerics/cobweb.js';
 import { fieldValue } from '../../expr/panel.js';
 import { formatNumber } from '../../expr/format.js';
 import { workExceeded } from '../../expr/work.js';
 
-const REGION_ALPHA = 0.16;
 const SLOPE_SPACING = 30; // px between slope-field marks
-const STRICT_DASH = [8, 6]; // edges of < and > regions are dashed, like on paper
-
-// Grid sampling is the slow part of drawing implicit curves and regions; redraws for
-// the same view (tracing, sweeps, row focus) reuse the last result. g.memoCache:
-// WeakMap function -> { vp, cell, kind, value }.
-function memo(g, fn, kind, compute) {
-  const cell = g.interacting ? 8 : 4;
-  const c = g.memoCache.get(fn);
-  if (c && c.vp === g.vp && c.cell === cell && c.kind === kind && g.renderScale === 0) return c.value;
-  const value = compute();
-  if (g.renderScale === 0 && !workExceeded()) g.memoCache.set(fn, { vp: g.vp, cell, kind, value });
-  return value;
-}
 
 // A row's curve as lines in screen coordinates (stems for discrete distributions and
-// sequences, one point for a point).
+// sequences, one point for a point). Implicit curves, inequalities' regions and families
+// are drawn from pictures instead (Phase 16, plot/picture.js).
 export function sampleRow(g, r, angleFactor) {
-  const { vp } = g;
-  switch (r.kind) {
-    case 'cartesian':
-    case 'function': return r.discrete || r.asSequence ? stemPoints(r.f, vp) : sampleCartesian(r.f, vp);
-    case 'sequence': return stemPoints(r.f, vp, r.lowest);
-    case 'cartesian-x': return sampleCartesianX(r.f, vp);
-    case 'parametric': return sampleParametric(r.fx, r.fy, r.domain.min, r.domain.max, vp);
-    case 'polar': return samplePolar(r.f, r.domain.min, r.domain.max, vp, angleFactor);
-    case 'implicit': return memo(g, r.F, 'c', () => contour(r.F, vp, { cell: g.interacting ? 8 : 4 }));
-    case 'point': {
-      const [sx, sy] = toScreen(vp, r.x, r.y);
-      return Number.isFinite(sx) && Number.isFinite(sy) ? [{ x: [sx], y: [sy], t: [0] }] : [];
-    }
-    default: return [];
-  }
+  return sampleResult(r, g.vp, angleFactor, g.interacting ? MOVING_CELL : CELL);
 }
 
 // ---- lists (Phase 9a) ---------------------------------------------------------------------
-// One curve per element, each traceable on its own (rowId "id#k") and labelled with its
-// element (a = 2).
-export function drawFamily(g, row, r, linesOf) {
+// A family's curves (Phase 9a), each traceable on its own (rowId "id#k") and labelled with
+// its element (a = 2). They are painted from the row's picture (Phase 16, plot/picture.js);
+// linesOf(k) gives member k's lines in the current view, worked out when first asked for.
+export function familyCurves(g, row, r, linesOf) {
   const n = r.members.length;
   r.members.forEach((m, k) => {
     const color = familyShade(row.color, k, n);
-    const lines = linesOf[k];
-    g.curves.push({ rowId: `${row.id}#${k}`, kind: m.kind, color, lines, result: m, label: r.labels[k] });
-    if (m.discrete) drawStems(g, lines, color);
-    else drawLines(g.ctx, lines, color);
+    let lines = null;
+    g.curves.push({
+      rowId: `${row.id}#${k}`,
+      kind: m.kind,
+      color,
+      get lines() {
+        if (!lines) lines = linesOf(k);
+        return lines;
+      },
+      result: m,
+      label: r.labels[k],
+    });
   });
 }
 
@@ -94,18 +76,7 @@ export function drawListPoints(g, row, r) {
 // Stems from the axis (the bottom edge on a log y axis) to each point, with dots when
 // there is room.
 export function drawStems(g, all, color) {
-  const { vp } = g;
-  // Zero-height stems (outside the distribution's support) stay traceable but aren't drawn.
-  const points = all.filter((p) => Math.abs(p.y[0] - baselineY(vp)) > 0.5);
-  if (!points.length) return;
-  const base = baselineY(vp);
-  const spacing = all.length > 1 ? Math.abs(all[1].x[0] - all[0].x[0]) : Infinity;
-  const stems = points.map((p) => ({ x: [p.x[0], p.x[0]], y: [Number.isFinite(base) ? base : vp.height + FILL_EDGE, p.y[0]] }));
-  drawLines(g.ctx, stems, color, spacing < 4 ? 1 : 2);
-  if (spacing >= 6) {
-    const r = spacing >= 14 ? 4 : 2.5;
-    drawScatter(g.ctx, points.map((p) => p.x[0]), points.map((p) => p.y[0]), color, { radius: r });
-  }
+  paintStems(g.ctx, g.vp, all, color);
 }
 
 // ---- sequences (Phase 9b) -----------------------------------------------------------------
@@ -152,6 +123,8 @@ export function drawCobweb(g, row, r, analysis) {
 }
 
 // ---- inequalities, slope fields (D41–D43) ---------------------------------------------------
+// An inequality solved for y or x. The general form is sampled on a grid, so it is drawn
+// from its picture (Phase 16, plot/picture.js).
 export function drawInequality(g, row, r) {
   const { ctx, vp } = g;
   const color = row.color;
@@ -188,27 +161,7 @@ export function drawInequality(g, row, r) {
     ctx.fill();
     ctx.restore();
     drawLines(ctx, lines, color, 2.5, { dash });
-    return;
   }
-  // General: shade grid cells where the test holds, then draw each comparison's edge
-  // where the other comparisons hold.
-  const cell = g.interacting ? 8 : 4;
-  const rects = memo(g, r.test, 'r', () => regionRects(r.test, vp, { cell }));
-  const edges = r.edges.map((edge, k) => {
-    const keep = r.edges.length > 1 ? (x, y) => r.testExcept(k, x, y) : null;
-    return memo(g, edge.F, 'c', () => contour(edge.F, vp, { cell, keep }));
-  });
-  if (workExceeded()) return;
-  ctx.save();
-  ctx.fillStyle = color;
-  ctx.globalAlpha = REGION_ALPHA;
-  ctx.beginPath();
-  for (const [x, y, w, hgt] of rects) ctx.rect(x, y, w, hgt);
-  ctx.fill();
-  ctx.restore();
-  r.edges.forEach((edge, k) => {
-    drawLines(ctx, edges[k], color, 2.5, { dash: edge.strict ? STRICT_DASH : null });
-  });
 }
 
 export function drawSlopeField(g, row, r) {

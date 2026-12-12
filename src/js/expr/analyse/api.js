@@ -84,20 +84,37 @@ export function calcHint(error, text) {
 
 // A string that changes exactly when something `text` can depend on changes: the
 // angle unit and the text of every definition it uses, directly or through other
-// definitions. Lets callers keep results across edits to unrelated rows.
-export function dependencyKey(defs, rows, angle, text) {
+// definitions, with a sequence's starting values (u(0) = 1, Phase 9b). Lets callers keep
+// results across edits to unrelated rows.
+export function dependencyKey(defs, rows, angle, text, starts = null) {
   let ast;
   try {
     ast = parseExpression(String(text || ''));
   } catch {
     return `${angle}|`;
   }
+  return keyOfNodes(defs, rows, angle, [ast], starts);
+}
+
+// The same for a parsed row (an equation, an inequality or an expression; Phase 16 keeps
+// the pictures of rows across edits to rows they don't use).
+export function rowDependencyKey(defs, rows, angle, parsedRow, starts = null) {
+  const ast = parsedRow && parsedRow.ast;
+  if (!ast) return `${angle}|`;
+  let nodes = [];
+  if (ast.type === 'eq') nodes = [ast.lhs, ast.rhs];
+  else if (ast.type === 'ineq') nodes = ast.items;
+  else if (ast.type === 'expr') nodes = [ast.expr];
+  return keyOfNodes(defs, rows, angle, nodes, starts);
+}
+
+function keyOfNodes(defs, rows, angle, nodes, starts) {
   const seen = new Set();
   const queue = (node) => {
     const refs = referencedNames(node);
     return [...refs.names, ...refs.calls];
   };
-  const todo = queue(ast);
+  const todo = nodes.flatMap(queue);
   while (todo.length) {
     const n = todo.pop();
     if (seen.has(n)) continue;
@@ -109,7 +126,9 @@ export function dependencyKey(defs, rows, angle, text) {
   const parts = [];
   for (const n of [...seen].sort()) {
     const def = defs.get(n);
+    const own = starts && starts.get(n);
     if (def) parts.push([def, ...(def.others || [])].map((d) => rows[d.index].text).join('\u0001'));
+    if (def && own) parts.push(own.map((st) => rows[st.index].text).join('\u0001'));
   }
   return `${angle}|${parts.join('\u0000')}`;
 }
@@ -173,7 +192,7 @@ export function listUseError(defs, node) {
 // The object analyse returns.
 export function apiOf(scope) {
   const {
-    defs, rows, results, angle,
+    defs, rows, results, angle, starts, parsed,
   } = scope;
 
   // Compile an AST with the given names as frame slots and extra fixed values.
@@ -195,7 +214,8 @@ export function apiOf(scope) {
     compileIn,
     // d node / d v as an AST (user functions inlined).
     derivativeAst: (node, v) => derive(node, v, scope.deriveEnv),
-    dependencyKey: (text) => dependencyKey(defs, rows, angle, text),
+    dependencyKey: (text) => dependencyKey(defs, rows, angle, text, starts),
+    rowDependencyKey: (index) => rowDependencyKey(defs, rows, angle, parsed[index], starts),
     dependencies: (name) => dependencies(defs, name),
     isDefined: (name) => defs.has(name),
     functionDef: scope.deriveEnv.func,
